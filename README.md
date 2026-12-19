@@ -28,7 +28,12 @@ therefore shows the certificate and asks for your consent to add it to the compu
 Windows trusts what is signed with that certificate. If you would rather not, see
 [Using your own certificate](#using-your-own-certificate).
 
-The installer asks three things:
+The installer first asks for its language: English, Korean, Japanese, Chinese (Simplified or
+Traditional), Spanish, German, French or Brazilian Portuguese, with the one closest to the
+display language of Windows preselected. This is the language of the installer only; what it
+installs is in English.
+
+It then asks three things:
 
 - **Where to install.** `C:\Program Files\x2605\CMScriptCaller` unless you change it.
 - **Your script folder.** If you already keep your scripts somewhere, enter that folder. Left

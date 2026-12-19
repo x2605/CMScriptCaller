@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the installer in this language. The stock pages are translated by the WiX UI extension itself. -->
+<WixLocalization Culture="zh-TW" Codepage="65001" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="CmscLcid" Value="1028" />
+  <String Id="CmscDowngrade" Value="已安裝較新版本的 CMScriptCaller。" />
+  <String Id="CmscNeedsWindows11" Value="CMScriptCaller 需要 Windows 11。" />
+  <String Id="CmscTrustTitle" Value="發行者憑證" />
+  <String Id="CmscTrustDescription" Value="此程式未經憑證授權單位驗證。" />
+  <String Id="CmscTrustUnverified" Value="CMScriptCaller 使用發行者自行建立的憑證簽署。沒有任何第三方確認過發行者的身分。" />
+  <String Id="CmscTrustWhy" Value="只有在信任程式的簽署者時，Windows 才會在 Windows 11 右鍵功能表中顯示對應的項目。因此，安裝程式會將下列憑證新增到這部電腦的「受信任的人」存放區:" />
+  <String Id="CmscTrustThumbprint" Value="SHA-1 指紋: [CMSC_THUMBPRINT]" />
+  <String Id="CmscTrustEffect" Value="此後，Windows 會信任以此憑證簽署的內容。解除安裝 CMScriptCaller 時會一併移除該憑證，除非仍安裝有同一發行者的其他程式。" />
+  <String Id="CmscTrustAlternative" Value="如果不同意，請取消安裝。您也可以從原始程式碼自行建置程式，並以自己的憑證簽署，方法請見 README。" />
+  <String Id="CmscTrustCheck" Value="我信任此發行者，新增該憑證(&amp;T)" />
+  <String Id="CmscOptionsTitle" Value="指令碼" />
+  <String Id="CmscOptionsDescription" Value="選擇指令碼所在的位置。" />
+  <String Id="CmscFolderLabel" Value="指令碼資料夾(&amp;F) (功能表會列出此資料夾中的指令碼):" />
+  <String Id="CmscBrowse" Value="瀏覽(&amp;R)..." />
+  <String Id="CmscFolderNew" Value="如果已有存放指令碼的資料夾，請輸入或瀏覽選取。留空則會建立新資料夾: [AppDataFolder]CMScriptCaller\scripts" />
+  <String Id="CmscFolderKept" Value="您先前使用過 CMScriptCaller，原有設定將會保留。可隨時透過 [開始] 功能表中的「CMScriptCaller Settings」變更資料夾。" />
+  <String Id="CmscExamplesCheck" Value="新增範例指令碼(&amp;E)" />
+  <String Id="CmscExamplesNote" Value="對於這部電腦上尚無 CMScriptCaller 設定的每位使用者，範例會複製到其指令碼資料夾內的「examples」資料夾。" />
+  <String Id="CmscTextUnsigned" Value="(此組建未簽署，Windows 會拒絕它)" />
+  <String Id="CmscTextPickTitle" Value="選擇指令碼資料夾" />
+  <String Id="CmscTextBadCharacter" Value="指令碼資料夾包含路徑中不能使用的字元。" />
+  <String Id="CmscTextNotFullPath" Value="指令碼資料夾不是完整路徑。" />
+  <String Id="CmscTextFolderHint" Value="請輸入完整路徑 (例如 D:\Scripts)，或留空以使用預設資料夾。" />
+  <String Id="CmscTextRemoved" Value="CMScriptCaller 已從這部電腦移除。" />
+  <String Id="CmscTextKept" Value="您的設定和指令碼已保留:" />
+  <String Id="CmscTextDelete" Value="該資料夾已開啟。如果不再需要，請自行刪除。" />
+</WixLocalization>

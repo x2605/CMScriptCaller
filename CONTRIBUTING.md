@@ -87,6 +87,15 @@ installer is tried by hand.
    gh release create v1.2.3 dist\CMScriptCaller-1.2.3-x64.msi --title "CMScriptCaller 1.2.3" --notes "..."
    ```
 
+## Installer languages
+
+The texts of the installer are in `installer/loc/<culture>.wxl`; `en-US.wxl` is the reference.
+The pages that come with WiX are translated by WiX itself. To add a language, add its `.wxl`
+file and add it to the three lists that name the languages: `$languages` in `build.ps1`,
+`LANGUAGES` and `closest_language` in `src/installer.rs`, and the language page in
+`installer/Package.wxs`. Then look at every page in that language: a translation that is longer
+than the English text may not fit.
+
 ## Conventions
 
 - Comments, documentation and commit messages are written in English.

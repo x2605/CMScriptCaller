@@ -1,4 +1,5 @@
 # Builds everything and produces the installer: dist\CMScriptCaller-<version>-x64.msi
+# (one file for all languages of the installer; see installer\loc)
 #
 #   .\build.ps1                          build without signing
 #   .\build.ps1 -Thumbprint <sha1>       build and sign with that certificate (CurrentUser\My)
@@ -127,14 +128,73 @@ foreach ($extension in 'WixToolset.Util.wixext', 'WixToolset.UI.wixext') {
         if ($LASTEXITCODE -ne 0) { throw "Cannot add the WiX extension $extension." }
     }
 }
+# The English build is the installer. Every other language is built the same way, only to compute
+# a transform (what differs from the English one), which is stored inside the installer under the
+# language's number. The installer's language page restarts Setup with the chosen transform.
+# (The same list as LANGUAGES in src\installer.rs and the language page in installer\Package.wxs.)
+$languages = [ordered]@{
+    'ko-KR' = 1042; 'ja-JP' = 1041; 'zh-CN' = 2052; 'zh-TW' = 1028
+    'es-ES' = 3082; 'de-DE' = 1031; 'fr-FR' = 1036; 'pt-BR' = 1046
+}
+# The code page of the installer database. UTF-8 (65001) lets the English build name every
+# language in its own script, and serves the East Asian languages. The Western European ones
+# use 1252: with a UTF-8 database, Windows Installer wraps their text in the middle of words.
+$westernCodePage = 'es-ES', 'de-DE', 'fr-FR', 'pt-BR' 
 $msi = Join-Path $dist "CMScriptCaller-$version-x64.msi"
-wix build -arch x64 -ext WixToolset.Util.wixext -ext WixToolset.UI.wixext `
-    -d "Version=$version" -d "AppDir=$app" `
-    -b (Join-Path $root 'installer') `
-    -o $msi (Join-Path $root 'installer\Package.wxs')
-if ($LASTEXITCODE -ne 0) { throw 'wix build failed' }
+$work = Join-Path $dist 'languages'
+if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+New-Item -ItemType Directory -Force $work | Out-Null
+# All builds must be the same product
+$productCode = [guid]::NewGuid().ToString('B').ToUpper()
+
+function Build-Installer([string]$culture, [string]$output) {
+    $codepage = if ($westernCodePage -contains $culture) { 1252 } else { 65001 }
+    wix build -arch x64 -ext WixToolset.Util.wixext -ext WixToolset.UI.wixext `
+        -culture $culture -loc (Join-Path $root "installer\loc\$culture.wxl") `
+        -d "Version=$version" -d "AppDir=$app" -d "ProductCode=$productCode" -d "Codepage=$codepage" `
+        -b (Join-Path $root 'installer') `
+        -o $output (Join-Path $root 'installer\Package.wxs')
+    if ($LASTEXITCODE -ne 0) { throw "wix build failed ($culture)" }
+}
+
+Build-Installer 'en-US' $msi
 # The .wixpdb next to the msi is only useful for building patches
 Remove-Item ([System.IO.Path]::ChangeExtension($msi, '.wixpdb')) -ErrorAction SilentlyContinue
+
+$transforms = [ordered]@{}
+foreach ($culture in $languages.Keys) {
+    $localized = Join-Path $work "$culture.msi"
+    $transform = Join-Path $work "$culture.mst"
+    Build-Installer $culture $localized
+    # -serr f: the transform may change the code page of the database
+    wix msi transform -t language -serr f -out $transform $msi $localized
+    if ($LASTEXITCODE -ne 0) { throw "wix msi transform failed ($culture)" }
+    $transforms["$($languages[$culture])"] = $transform
+}
+
+# Store the transforms inside the installer: one row per transform in the _Storages table, named
+# by the language number. (Windows PowerShell cannot set an indexed COM property directly.)
+function Set-ComProperty($object, [string]$name, [object[]]$arguments) {
+    [void]$object.GetType().InvokeMember($name, [System.Reflection.BindingFlags]::SetProperty, $null, $object, $arguments)
+}
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$database = $installer.OpenDatabase($msi, 1)        # 1 = change the file in place
+$view = $database.OpenView('SELECT `Name`, `Data` FROM `_Storages`')
+$view.Execute()
+foreach ($name in $transforms.Keys) {
+    $record = $installer.CreateRecord(2)
+    Set-ComProperty $record 'StringData' @(1, $name)
+    $record.SetStream(2, $transforms[$name])
+    $view.Modify(3, $record)                        # 3 = insert or replace
+    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($record)
+}
+$view.Close()
+$database.Commit()
+# Let go of the file, so that it can be signed
+foreach ($object in $view, $database, $installer) { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($object) }
+[GC]::Collect()
+[GC]::WaitForPendingFinalizers()
+Remove-Item $work -Recurse -Force
 
 # 8. sign the installer itself
 if ($Thumbprint) {

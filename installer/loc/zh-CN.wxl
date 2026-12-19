@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the installer in this language. The stock pages are translated by the WiX UI extension itself. -->
+<WixLocalization Culture="zh-CN" Codepage="65001" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="CmscLcid" Value="2052" />
+  <String Id="CmscDowngrade" Value="已安装更新版本的 CMScriptCaller。" />
+  <String Id="CmscNeedsWindows11" Value="CMScriptCaller 需要 Windows 11。" />
+  <String Id="CmscTrustTitle" Value="发布者证书" />
+  <String Id="CmscTrustDescription" Value="此程序未经证书颁发机构验证。" />
+  <String Id="CmscTrustUnverified" Value="CMScriptCaller 使用发布者自行创建的证书签名。没有任何第三方确认过发布者的身份。" />
+  <String Id="CmscTrustWhy" Value="只有在信任程序的签名者时，Windows 才会在 Windows 11 右键菜单中显示相应的项。为此，安装程序会将以下证书添加到此计算机的“受信任人”存储区:" />
+  <String Id="CmscTrustThumbprint" Value="SHA-1 指纹: [CMSC_THUMBPRINT]" />
+  <String Id="CmscTrustEffect" Value="此后，Windows 将信任用此证书签名的内容。卸载 CMScriptCaller 时会同时删除该证书，除非仍安装有同一发布者的其他程序。" />
+  <String Id="CmscTrustAlternative" Value="如果不同意，请取消安装。你也可以从源代码自行生成程序，并用自己的证书签名，方法见 README。" />
+  <String Id="CmscTrustCheck" Value="我信任此发布者，添加该证书(&amp;T)" />
+  <String Id="CmscOptionsTitle" Value="脚本" />
+  <String Id="CmscOptionsDescription" Value="选择脚本所在的位置。" />
+  <String Id="CmscFolderLabel" Value="脚本文件夹(&amp;F) (菜单会列出此文件夹中的脚本):" />
+  <String Id="CmscBrowse" Value="浏览(&amp;R)..." />
+  <String Id="CmscFolderNew" Value="如果已有存放脚本的文件夹，请输入或浏览选择。留空则会创建新文件夹: [AppDataFolder]CMScriptCaller\scripts" />
+  <String Id="CmscFolderKept" Value="你以前使用过 CMScriptCaller，原有设置将保留。可随时通过“开始”菜单中的“CMScriptCaller Settings”更改文件夹。" />
+  <String Id="CmscExamplesCheck" Value="添加示例脚本(&amp;E)" />
+  <String Id="CmscExamplesNote" Value="对于此计算机上尚无 CMScriptCaller 设置的每个用户，示例会复制到其脚本文件夹内的“examples”文件夹。" />
+  <String Id="CmscTextUnsigned" Value="(此版本未签名，Windows 将拒绝它)" />
+  <String Id="CmscTextPickTitle" Value="选择脚本文件夹" />
+  <String Id="CmscTextBadCharacter" Value="脚本文件夹包含路径中不能使用的字符。" />
+  <String Id="CmscTextNotFullPath" Value="脚本文件夹不是完整路径。" />
+  <String Id="CmscTextFolderHint" Value="请输入完整路径 (例如 D:\Scripts)，或留空以使用默认文件夹。" />
+  <String Id="CmscTextRemoved" Value="CMScriptCaller 已从此计算机中删除。" />
+  <String Id="CmscTextKept" Value="你的设置和脚本已保留:" />
+  <String Id="CmscTextDelete" Value="该文件夹已打开。如果不再需要，请自行删除。" />
+</WixLocalization>

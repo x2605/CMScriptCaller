@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the installer in this language. The stock pages are translated by the WiX UI extension itself. -->
+<WixLocalization Culture="ja-JP" Codepage="65001" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="CmscLcid" Value="1041" />
+  <String Id="CmscDowngrade" Value="より新しいバージョンの CMScriptCaller が既にインストールされています。" />
+  <String Id="CmscNeedsWindows11" Value="CMScriptCaller には Windows 11 が必要です。" />
+  <String Id="CmscTrustTitle" Value="発行元の証明書" />
+  <String Id="CmscTrustDescription" Value="このプログラムは証明機関による確認を受けていません。" />
+  <String Id="CmscTrustUnverified" Value="CMScriptCaller は、発行元が自分で作成した証明書で署名されています。発行元が誰であるかを第三者は確認していません。" />
+  <String Id="CmscTrustWhy" Value="Windows は、プログラムの署名者を信頼している場合にのみ、Windows 11 のコンテキスト メニューに項目を表示します。そのため、セットアップは次の証明書をこのコンピューターの「信頼されたユーザー」ストアに追加します:" />
+  <String Id="CmscTrustThumbprint" Value="SHA-1 拇印: [CMSC_THUMBPRINT]" />
+  <String Id="CmscTrustEffect" Value="それ以降、Windows はこの証明書で署名されたものを信頼します。CMScriptCaller をアンインストールすると証明書も削除されます。ただし、同じ発行元の別のプログラムがインストールされている場合は残ります。" />
+  <String Id="CmscTrustAlternative" Value="同意しない場合は、セットアップをキャンセルしてください。ソース コードからビルドして、ご自身の証明書で署名することもできます。方法は README に記載されています。" />
+  <String Id="CmscTrustCheck" Value="この発行元を信頼し、証明書を追加する(&amp;T)" />
+  <String Id="CmscOptionsTitle" Value="スクリプト" />
+  <String Id="CmscOptionsDescription" Value="スクリプトの場所を選択してください。" />
+  <String Id="CmscFolderLabel" Value="スクリプト フォルダー(&amp;F) (このフォルダーのスクリプトがメニューに表示されます):" />
+  <String Id="CmscBrowse" Value="参照(&amp;R)..." />
+  <String Id="CmscFolderNew" Value="スクリプトを保存しているフォルダーが既にある場合は、入力するか参照して選択してください。空欄のままにすると新しいフォルダーが作成されます: [AppDataFolder]CMScriptCaller\scripts" />
+  <String Id="CmscFolderKept" Value="以前に CMScriptCaller を使用したことがあるため、その設定がそのまま使われます。フォルダーはスタート メニューの「CMScriptCaller Settings」でいつでも変更できます。" />
+  <String Id="CmscExamplesCheck" Value="サンプル スクリプトを追加する(&amp;E)" />
+  <String Id="CmscExamplesNote" Value="CMScriptCaller の設定がまだない、このコンピューターの各ユーザーのスクリプト フォルダー内の「examples」フォルダーにコピーされます。" />
+  <String Id="CmscTextUnsigned" Value="(このビルドは署名されていないため、Windows に拒否されます)" />
+  <String Id="CmscTextPickTitle" Value="スクリプト フォルダーの選択" />
+  <String Id="CmscTextBadCharacter" Value="スクリプト フォルダーに、パスに使用できない文字が含まれています。" />
+  <String Id="CmscTextNotFullPath" Value="スクリプト フォルダーが完全なパスではありません。" />
+  <String Id="CmscTextFolderHint" Value="D:\Scripts のような完全なパスを入力するか、既定のフォルダーを使う場合は空欄のままにしてください。" />
+  <String Id="CmscTextRemoved" Value="CMScriptCaller はこのコンピューターから削除されました。" />
+  <String Id="CmscTextKept" Value="設定とスクリプトは残されています:" />
+  <String Id="CmscTextDelete" Value="そのフォルダーを開きました。不要な場合はご自身で削除してください。" />
+</WixLocalization>

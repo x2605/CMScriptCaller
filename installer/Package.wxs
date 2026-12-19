@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Installer for CMScriptCaller. Built by build.ps1, which passes:
-    Version : the version of Cargo.toml (major.minor.patch)
-    AppDir  : the staged install folder content (dist\app)
+    Version     : the version of Cargo.toml (major.minor.patch)
+    AppDir      : the staged install folder content (dist\app)
+    ProductCode : a new GUID for every build
+    Codepage    : the code page of the installer database for this language
+  and builds it once per language (-culture, with the texts of installer\loc\<culture>.wxl).
+  The English build is the installer; the others only serve to compute what differs, which goes
+  into the installer as language transforms. Hence the fixed ProductCode: all builds must agree on it.
+
+  Only the installer speaks these languages. What it installs (shortcuts, config, examples) is English.
 
   The installation is per machine: the files go to Program Files and the package signer is
   trusted machine-wide, both of which need administrator rights. The context menu entry itself
@@ -18,19 +25,22 @@
     Name="CMScriptCaller"
     Manufacturer="x2605"
     Version="$(Version)"
+    ProductCode="$(ProductCode)"
+    Language="!(loc.CmscLcid)"
+    Codepage="$(Codepage)"
     UpgradeCode="23FCEF55-AFF0-4626-B59B-D5D6CE420D28"
     Scope="perMachine"
     InstallerVersion="500"
     Compressed="yes">
 
-    <SummaryInformation Description="Run your own scripts from the Windows 11 Explorer context menu" />
+    <SummaryInformation Codepage="1252" Description="Run your own scripts from the Windows 11 Explorer context menu" />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- An upgrade removes the old version completely first (its uninstall actions run), then installs the new one.
          A rebuilt installer of the same version replaces the installed one too, instead of installing next to it. -->
     <MajorUpgrade
       AllowSameVersionUpgrades="yes"
-      DowngradeErrorMessage="A newer version of CMScriptCaller is already installed." />
+      DowngradeErrorMessage="!(loc.CmscDowngrade)" />
 
     <!-- The Windows 11 context menu and the package manifest both need build 22000 or later.
          (The version properties of Windows Installer itself report the same value on Windows 10 and 11.) -->
@@ -44,7 +54,7 @@
     </Property>
     <Launch
       Condition="Installed OR WINDOWSBUILDNUMBER &gt;= 22000"
-      Message="CMScriptCaller needs Windows 11." />
+      Message="!(loc.CmscNeedsWindows11)" />
 
     <Icon Id="AppIcon" SourceFile="app.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
@@ -64,6 +74,7 @@
     <Property Id="SCRIPTFOLDER" Secure="yes" />
     <Property Id="EXAMPLES" Secure="yes" />
     <Property Id="CMSCSCRIPTFOLDERARG" Secure="yes" />
+    <Property Id="CMSCLANGUAGECHOSEN" Secure="yes" />
 
     <!-- Program Files\x2605\CMScriptCaller: one folder per publisher, the programs inside it -->
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -180,8 +191,26 @@
     <!-- Opens the folder with the user's settings and scripts and says that it was kept -->
     <CustomAction Id="CmscFarewell" BinaryRef="CmscSetup" DllEntry="CmscFarewell" Return="ignore" />
 
+    <CustomAction Id="CmscLanguage" BinaryRef="CmscSetup" DllEntry="CmscLanguage" Return="ignore" />
+
+    <!-- What the DLL itself shows (message boxes, the folder picker), so that it is translated too -->
+    <Property Id="CMSC_TEXT_UNSIGNED" Value="!(loc.CmscTextUnsigned)" />
+    <Property Id="CMSC_TEXT_PICKTITLE" Value="!(loc.CmscTextPickTitle)" />
+    <Property Id="CMSC_TEXT_BADCHARACTER" Value="!(loc.CmscTextBadCharacter)" />
+    <Property Id="CMSC_TEXT_NOTFULLPATH" Value="!(loc.CmscTextNotFullPath)" />
+    <Property Id="CMSC_TEXT_FOLDERHINT" Value="!(loc.CmscTextFolderHint)" />
+    <Property Id="CMSC_TEXT_REMOVED" Value="!(loc.CmscTextRemoved)" />
+    <Property Id="CMSC_TEXT_KEPT" Value="!(loc.CmscTextKept)" />
+    <Property Id="CMSC_TEXT_DELETE" Value="!(loc.CmscTextDelete)" />
+
     <InstallUISequence>
       <Custom Action="CmscPrepare" After="CostFinalize" Condition="REMOVE &lt;&gt; &quot;ALL&quot;" />
+      <!-- The very first thing a new installation shows. CMSCLANGUAGECHOSEN is set when Setup
+           was restarted in the language picked here, so that it is not asked again. -->
+      <!-- (By number: after CmscPrepare, before the stock Welcome page, which several page sets define) -->
+      <Show Dialog="CmscLanguageDlg" Sequence="1250" Condition="NOT Installed AND NOT CMSCLANGUAGECHOSEN" />
+      <!-- The stock "Setup was interrupted" page, but not when this instance only made way for the restarted one -->
+      <Show Dialog="override UserExit" OnExit="cancel" Condition="NOT CMSC_RESTARTED" />
     </InstallUISequence>
 
     <!--
@@ -204,31 +233,80 @@
       <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="CmscTrustDlg"
         Order="6" Condition="CMSC_NEEDTRUST" />
 
+      <!--
+        Picking the language. Windows Installer cannot change the language of a package once it
+        is open. So the package opens in English, and when another language is picked, the action
+        starts Setup again with the transform of that language (see CmscLanguage in
+        src/installer.rs) and this instance ends without a word. The names are written each in its own language, whatever the language of
+        the page; that is why the installer database is UTF-8.
+      -->
+      <Dialog Id="CmscLanguageDlg" Width="220" Height="92" Title="!(loc.InstallDirDlg_Title)">
+        <!-- Shown before any language is chosen, so it is not in any one language -->
+        <Control Id="Label" Type="Text" X="15" Y="14" Width="190" Height="12" NoPrefix="yes"
+          Text="Language / Idioma / Sprache / Langue" />
+        <Control Id="Language" Type="ComboBox" X="15" Y="28" Width="190" Height="16" Property="CMSC_LANGUAGE"
+          ComboList="yes" Sorted="yes">
+          <!-- Each name in its own language. That needs a UTF-8 database, which the English build
+               (the one that shows this page) is. A language built with a Western code page, where
+               UTF-8 would break lines in the middle of words, gets plain names it never shows. -->
+          <ComboBox Property="CMSC_LANGUAGE">
+            <ListItem Value="1033" Text="English" />
+            <?if $(Codepage) = 65001?>
+            <ListItem Value="1042" Text="한국어" />
+            <ListItem Value="1041" Text="日本語" />
+            <ListItem Value="2052" Text="简体中文" />
+            <ListItem Value="1028" Text="繁體中文" />
+            <ListItem Value="3082" Text="Español" />
+            <ListItem Value="1031" Text="Deutsch" />
+            <ListItem Value="1036" Text="Français" />
+            <ListItem Value="1046" Text="Português (Brasil)" />
+            <?else?>
+            <ListItem Value="1042" Text="Korean" />
+            <ListItem Value="1041" Text="Japanese" />
+            <ListItem Value="2052" Text="Chinese (Simplified)" />
+            <ListItem Value="1028" Text="Chinese (Traditional)" />
+            <ListItem Value="3082" Text="Spanish" />
+            <ListItem Value="1031" Text="German" />
+            <ListItem Value="1036" Text="French" />
+            <ListItem Value="1046" Text="Portuguese (Brazil)" />
+            <?endif?>
+          </ComboBox>
+        </Control>
+        <Control Id="OK" Type="PushButton" X="87" Y="62" Width="56" Height="17" Default="yes" Text="!(loc.WixUIOK)">
+          <Publish Event="DoAction" Value="CmscLanguage" Order="1" />
+          <Publish Event="EndDialog" Value="Exit" Order="2" Condition="CMSC_RESTARTED" />
+          <Publish Event="EndDialog" Value="Return" Order="3" Condition="NOT CMSC_RESTARTED" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="149" Y="62" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
       <!-- The user has to agree before Setup may add the certificate; there is no way on without it,
            because Windows does not register the context menu entry of a signer it does not trust -->
       <Dialog Id="CmscTrustDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no"
           Text="!(loc.InstallDirDlgBannerBitmap)" />
         <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes"
-          Text="{\WixUI_Font_Title}Publisher certificate" />
+          Text="{\WixUI_Font_Title}!(loc.CmscTrustTitle)" />
         <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
-          Text="No certificate authority has verified this program." />
+          Text="!(loc.CmscTrustDescription)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
 
         <Control Id="Unverified" Type="Text" X="20" Y="54" Width="330" Height="20" NoPrefix="yes"
-          Text="CMScriptCaller is signed with a certificate that its publisher created. Nobody else has confirmed who the publisher is." />
+          Text="!(loc.CmscTrustUnverified)" />
         <Control Id="Why" Type="Text" X="20" Y="80" Width="330" Height="30" NoPrefix="yes"
-          Text="Windows only shows an entry in the Windows 11 context menu when it trusts the signer of the program. To make that possible, Setup adds this certificate to the Trusted People store of this computer:" />
+          Text="!(loc.CmscTrustWhy)" />
         <Control Id="Signer" Type="Text" X="33" Y="114" Width="317" Height="10" NoPrefix="yes"
           Text="[CMSC_SIGNER]" />
         <Control Id="Thumbprint" Type="Text" X="33" Y="125" Width="317" Height="10" NoPrefix="yes"
-          Text="SHA-1 thumbprint: [CMSC_THUMBPRINT]" />
+          Text="!(loc.CmscTrustThumbprint)" />
         <Control Id="Effect" Type="Text" X="20" Y="141" Width="330" Height="30" NoPrefix="yes"
-          Text="From then on, Windows trusts what is signed with this certificate. Uninstalling CMScriptCaller removes the certificate again, unless another program of the same publisher is still installed." />
+          Text="!(loc.CmscTrustEffect)" />
         <Control Id="Alternative" Type="Text" X="20" Y="175" Width="330" Height="30" NoPrefix="yes"
-          Text="If you do not want that, cancel Setup. You can build the program from its source code and sign it with a certificate of your own instead; the README explains how." />
+          Text="!(loc.CmscTrustAlternative)" />
         <Control Id="Trust" Type="CheckBox" X="20" Y="210" Width="330" Height="14"
-          Property="CMSC_TRUST" CheckBoxValue="1" Text="I &amp;trust this publisher. Add the certificate." />
+          Property="CMSC_TRUST" CheckBoxValue="1" Text="!(loc.CmscTrustCheck)" />
 
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)"
@@ -250,16 +328,16 @@
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no"
           Text="!(loc.InstallDirDlgBannerBitmap)" />
         <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes"
-          Text="{\WixUI_Font_Title}Scripts" />
+          Text="{\WixUI_Font_Title}!(loc.CmscOptionsTitle)" />
         <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
-          Text="Choose where your scripts are." />
+          Text="!(loc.CmscOptionsDescription)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
 
         <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="330" Height="12"
-          Text="Script &amp;folder (the menu lists the scripts of this folder):" />
+          Text="!(loc.CmscFolderLabel)" />
         <Control Id="Folder" Type="Edit" X="20" Y="74" Width="268" Height="18" Property="SCRIPTFOLDER" Text="{259}"
           DisableCondition="CMSC_HASCONFIG" />
-        <Control Id="Browse" Type="PushButton" X="294" Y="74" Width="56" Height="18" Text="B&amp;rowse..."
+        <Control Id="Browse" Type="PushButton" X="294" Y="74" Width="56" Height="18" Text="!(loc.CmscBrowse)"
           DisableCondition="CMSC_HASCONFIG">
           <Publish Event="DoAction" Value="CmscBrowse" Order="1" />
           <!-- Setting the property by an event (not by the action) is what makes the field show it -->
@@ -267,15 +345,15 @@
         </Control>
         <Control Id="FolderNew" Type="Text" X="20" Y="97" Width="330" Height="36" NoPrefix="yes"
           HideCondition="CMSC_HASCONFIG"
-          Text="If you already keep your scripts in a folder, enter or browse to it. Leave the field empty to get a new folder: [AppDataFolder]CMScriptCaller\scripts" />
+          Text="!(loc.CmscFolderNew)" />
         <Control Id="FolderKept" Type="Text" X="20" Y="97" Width="330" Height="36" NoPrefix="yes"
           Hidden="yes" ShowCondition="CMSC_HASCONFIG"
-          Text="You have used CMScriptCaller before, and its settings are kept. The folder can be changed at any time with &quot;CMScriptCaller Settings&quot; in the Start menu." />
+          Text="!(loc.CmscFolderKept)" />
 
         <Control Id="Examples" Type="CheckBox" X="20" Y="145" Width="330" Height="14"
-          Property="EXAMPLES" CheckBoxValue="1" Text="Add the &amp;example scripts" />
+          Property="EXAMPLES" CheckBoxValue="1" Text="!(loc.CmscExamplesCheck)" />
         <Control Id="ExamplesNote" Type="Text" X="33" Y="161" Width="317" Height="36" NoPrefix="yes"
-          Text="They go into an &quot;examples&quot; folder inside the script folder of every user of this computer who has no CMScriptCaller settings yet." />
+          Text="!(loc.CmscExamplesNote)" />
 
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
