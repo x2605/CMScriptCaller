@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the installer in this language. The stock pages are translated by the WiX UI extension itself. -->
+<WixLocalization Culture="es-ES" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="CmscLcid" Value="3082" />
+  <String Id="CmscDowngrade" Value="Ya está instalada una versión más reciente de CMScriptCaller." />
+  <String Id="CmscNeedsWindows11" Value="CMScriptCaller necesita Windows 11." />
+  <String Id="CmscTrustTitle" Value="Certificado del editor" />
+  <String Id="CmscTrustDescription" Value="Ninguna entidad de certificación ha verificado este programa." />
+  <String Id="CmscTrustUnverified" Value="CMScriptCaller está firmado con un certificado creado por su propio editor. Nadie más ha confirmado quién es el editor." />
+  <String Id="CmscTrustWhy" Value='Windows solo muestra una entrada en el menú contextual de Windows 11 si confía en el firmante del programa. Para hacerlo posible, el instalador agrega este certificado al almacén "Personas de confianza" de este equipo:' />
+  <String Id="CmscTrustThumbprint" Value="Huella digital SHA-1: [CMSC_THUMBPRINT]" />
+  <String Id="CmscTrustEffect" Value="A partir de entonces, Windows confía en lo que esté firmado con este certificado. Al desinstalar CMScriptCaller, el certificado se quita de nuevo, salvo que siga instalado otro programa del mismo editor." />
+  <String Id="CmscTrustAlternative" Value="Si no lo desea, cancele la instalación. También puede compilar el programa a partir del código fuente y firmarlo con un certificado propio; el archivo README explica cómo." />
+  <String Id="CmscTrustCheck" Value="Con&amp;fío en este editor. Agregar el certificado." />
+  <String Id="CmscOptionsTitle" Value="Scripts" />
+  <String Id="CmscOptionsDescription" Value="Elija dónde están sus scripts." />
+  <String Id="CmscFolderLabel" Value="&amp;Carpeta de scripts (el menú muestra los scripts de esta carpeta):" />
+  <String Id="CmscBrowse" Value="E&amp;xaminar..." />
+  <String Id="CmscFolderNew" Value="Si ya guarda sus scripts en una carpeta, escríbala o búsquela. Deje el campo vacío para crear una carpeta nueva: [AppDataFolder]CMScriptCaller\scripts" />
+  <String Id="CmscFolderKept" Value='Ya ha usado CMScriptCaller antes y se conserva su configuración. Puede cambiar la carpeta en cualquier momento con "CMScriptCaller Settings" en el menú Inicio.' />
+  <String Id="CmscExamplesCheck" Value="Agregar los scripts de &amp;ejemplo" />
+  <String Id="CmscExamplesNote" Value='Se copian en una carpeta "examples" dentro de la carpeta de scripts de cada usuario de este equipo que aún no tenga configuración de CMScriptCaller.' />
+  <String Id="CmscTextUnsigned" Value="(esta compilación no está firmada, por lo que Windows la rechazará)" />
+  <String Id="CmscTextPickTitle" Value="Elija la carpeta de scripts" />
+  <String Id="CmscTextBadCharacter" Value="La carpeta de scripts contiene un carácter que no puede formar parte de una ruta." />
+  <String Id="CmscTextNotFullPath" Value="La carpeta de scripts no es una ruta completa." />
+  <String Id="CmscTextFolderHint" Value="Escriba una ruta completa, como D:\Scripts, o deje el campo vacío para usar la carpeta predeterminada." />
+  <String Id="CmscTextRemoved" Value="CMScriptCaller se ha quitado de este equipo." />
+  <String Id="CmscTextKept" Value="Su configuración y sus scripts se han conservado:" />
+  <String Id="CmscTextDelete" Value="Esa carpeta está abierta ahora. Elimínela usted mismo si ya no la necesita." />
+</WixLocalization>

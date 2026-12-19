@@ -1,0 +1,12 @@
+* text=auto
+
+# Windows PowerShell 5.1 and cmd.exe expect CRLF. A batch file with LF line endings can
+# misbehave around labels.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.rs  text eol=lf
+*.png binary
+*.ico binary
+*.bmp binary

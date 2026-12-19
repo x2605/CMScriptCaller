@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the installer. This is the reference; the other files in this folder are its translations.
+     Keep "[...]" as it is: the installer fills in a value there. "&amp;" marks the access key of a control. -->
+<WixLocalization Culture="en-US" Codepage="65001" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="CmscLcid" Value="1033" />
+  <String Id="CmscDowngrade" Value="A newer version of CMScriptCaller is already installed." />
+  <String Id="CmscNeedsWindows11" Value="CMScriptCaller needs Windows 11." />
+  <String Id="CmscTrustTitle" Value="Publisher certificate" />
+  <String Id="CmscTrustDescription" Value="No certificate authority has verified this program." />
+  <String Id="CmscTrustUnverified" Value="CMScriptCaller is signed with a certificate that its publisher created. Nobody else has confirmed who the publisher is." />
+  <String Id="CmscTrustWhy" Value="Windows only shows an entry in the Windows 11 context menu when it trusts the signer of the program. To make that possible, Setup adds this certificate to the Trusted People store of this computer:" />
+  <String Id="CmscTrustThumbprint" Value="SHA-1 thumbprint: [CMSC_THUMBPRINT]" />
+  <String Id="CmscTrustEffect" Value="From then on, Windows trusts what is signed with this certificate. Uninstalling CMScriptCaller removes the certificate again, unless another program of the same publisher is still installed." />
+  <String Id="CmscTrustAlternative" Value="If you do not want that, cancel Setup. You can build the program from its source code and sign it with a certificate of your own instead; the README explains how." />
+  <String Id="CmscTrustCheck" Value="I &amp;trust this publisher. Add the certificate." />
+  <String Id="CmscOptionsTitle" Value="Scripts" />
+  <String Id="CmscOptionsDescription" Value="Choose where your scripts are." />
+  <String Id="CmscFolderLabel" Value="Script &amp;folder (the menu lists the scripts of this folder):" />
+  <String Id="CmscBrowse" Value="B&amp;rowse..." />
+  <String Id="CmscFolderNew" Value="If you already keep your scripts in a folder, enter or browse to it. Leave the field empty to get a new folder: [AppDataFolder]CMScriptCaller\scripts" />
+  <String Id="CmscFolderKept" Value='You have used CMScriptCaller before, and its settings are kept. The folder can be changed at any time with "CMScriptCaller Settings" in the Start menu.' />
+  <String Id="CmscExamplesCheck" Value="Add the &amp;example scripts" />
+  <String Id="CmscExamplesNote" Value='They go into an "examples" folder inside the script folder of every user of this computer who has no CMScriptCaller settings yet.' />
+  <String Id="CmscTextUnsigned" Value="(this build is not signed, so Windows will refuse it)" />
+  <String Id="CmscTextPickTitle" Value="Choose the script folder" />
+  <String Id="CmscTextBadCharacter" Value="The script folder contains a character that a path cannot have." />
+  <String Id="CmscTextNotFullPath" Value="The script folder is not a full path." />
+  <String Id="CmscTextFolderHint" Value="Enter a full path such as D:\Scripts, or leave the field empty to use the default folder." />
+  <String Id="CmscTextRemoved" Value="CMScriptCaller has been removed from this computer." />
+  <String Id="CmscTextKept" Value="Your settings and scripts were kept:" />
+  <String Id="CmscTextDelete" Value="That folder is open now. Delete it yourself if you no longer need it." />
+</WixLocalization>

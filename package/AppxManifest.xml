@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest of the sparse package (a package with external location).
+  Only this file and the logos are packed into the msix. The dll and the exe stay in the install
+  folder, which is named as the external location when the package is registered.
+
+  Identity/@Version is a placeholder: build.ps1 stamps the version of Cargo.toml into the copy it packs.
+  Identity/@Publisher must equal the subject of the certificate that signs the msix, character by character.
+  The Clsid values must equal CLSID_ITEMS / CLSID_BACKGROUND in src/lib.rs.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  IgnorableNamespaces="uap uap10 rescap desktop4 desktop5 com">
+
+  <Identity
+    Name="x2605.CMScriptCaller"
+    Publisher="CN=x2605, C=KR"
+    Version="0.0.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>CMScriptCaller</DisplayName>
+    <PublisherDisplayName>x2605</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+
+  <Applications>
+    <Application
+      Id="CMScriptCaller"
+      Executable="cmscript_caller_host.exe"
+      uap10:TrustLevel="mediumIL"
+      uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements
+        DisplayName="CMScriptCaller"
+        Description="Context menu script launcher"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        AppListEntry="none" />
+      <Extensions>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <!-- any file -->
+            <desktop5:ItemType Type="*">
+              <desktop5:Verb Id="CMScriptCaller" Clsid="27a2eb3c-a7f0-4789-81b5-88baacfc2d91" />
+            </desktop5:ItemType>
+            <!-- a folder -->
+            <desktop5:ItemType Type="Directory">
+              <desktop5:Verb Id="CMScriptCaller" Clsid="27a2eb3c-a7f0-4789-81b5-88baacfc2d91" />
+            </desktop5:ItemType>
+            <!-- the empty area of a folder (background) -->
+            <desktop5:ItemType Type="Directory\Background">
+              <desktop5:Verb Id="CMScriptCaller" Clsid="b8f4846d-c740-4605-8935-d2170e7b7cbc" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="CMScriptCaller">
+              <com:Class Id="27a2eb3c-a7f0-4789-81b5-88baacfc2d91" Path="cmscript_caller.dll" ThreadingModel="STA" />
+              <com:Class Id="b8f4846d-c740-4605-8935-d2170e7b7cbc" Path="cmscript_caller.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

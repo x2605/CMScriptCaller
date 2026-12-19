@@ -1,0 +1,4 @@
+# Link the C runtime statically, so that the binaries do not need the Visual C++
+# Redistributable (VCRUNTIME140.dll) on the machine they are installed on.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
