@@ -61,7 +61,7 @@ installer is tried by hand.
    ```powershell
    git switch rc                 # the very first time: git switch --orphan rc
    git restore --source=dev --staged --worktree .
-   git commit -m "CMScriptCaller 1.2.3" -m "Source: dev@$(git rev-parse --short dev)"
+   git commit -m "CMScriptCaller 1.2.3" -m "Source: $(git rev-parse dev) (dev)"
    git diff dev rc               # must print nothing
    ```
 
