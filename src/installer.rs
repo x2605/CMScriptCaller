@@ -6,6 +6,7 @@
 //! |--------------------|---------------------------------------|----------------------------------------|
 //! | `CmscPrepare`      | start of the installation             | fills in the options from what the     |
 //! |                    |                                       | user and the machine already have      |
+//! | `CmscBrowse`       | "Browse..." on the options page       | lets the user pick the script folder   |
 //! | `CmscCheckOptions` | "Next" on the options page            | validates the script folder            |
 //! | `CmscFarewell`     | end of an uninstall with a visible UI | shows the user the folder that is kept |
 //!
@@ -16,12 +17,19 @@
 //! - `CMSC_HASCONFIG`: set when the installing user already has a config file (the page then
 //!   shows the script folder of that file, read-only)
 //! - `CMSC_OPTIONS_VALID`: `1` when `CmscCheckOptions` accepted the page
+//! - `CMSC_BROWSED`: the folder picked with `CmscBrowse` (empty when the picker was cancelled)
 
 use std::path::{Path, PathBuf};
 
 use windows::core::{s, w, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::UI::Shell::{
+    FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS,
+    SIGDN_FILESYSPATH,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, MessageBoxW, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
 };
@@ -112,6 +120,48 @@ pub extern "system" fn CmscPrepare(handle: u32) -> u32 {
     };
     session.set_property("EXAMPLES", if wanted { "1" } else { "" });
     ERROR_SUCCESS
+}
+
+/// Shows a folder picker for the script folder and puts the choice into `CMSC_BROWSED`.
+///
+/// Not into `SCRIPTFOLDER` directly: an edit field does not notice a property that a custom
+/// action changed. The page copies `CMSC_BROWSED` over with an event of its own, which the
+/// field does notice.
+#[no_mangle]
+pub extern "system" fn CmscBrowse(handle: u32) -> u32 {
+    let Some(session) = Session::open(handle) else {
+        return ERROR_SUCCESS;
+    };
+    let start = normalize_folder(&session.property("SCRIPTFOLDER")).unwrap_or_default();
+    let picked = unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let picked = pick_folder(Path::new(&start));
+        if com.is_ok() {
+            CoUninitialize();
+        }
+        picked
+    };
+    session.set_property("CMSC_BROWSED", &picked.map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default());
+    ERROR_SUCCESS
+}
+
+/// The folder the user picks, starting at `start` when that exists. `None` when cancelled.
+unsafe fn pick_folder(start: &Path) -> Option<PathBuf> {
+    let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+    let options = dialog.GetOptions().ok()?;
+    dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
+    let _ = dialog.SetTitle(w!("Choose the script folder"));
+    if start.is_dir() {
+        if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(start.as_os_str()), None) {
+            let _ = dialog.SetFolder(&item);
+        }
+    }
+    // Owned by the installer window, so that it stays in front of it. Fails when cancelled.
+    dialog.Show(Some(GetForegroundWindow())).ok()?;
+    let name = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+    let folder = name.to_string().ok().map(PathBuf::from);
+    CoTaskMemFree(Some(name.0 as *const _));
+    folder
 }
 
 /// Checks the options page. Sets `CMSC_OPTIONS_VALID` to `1` when the installation can go on;

@@ -172,6 +172,7 @@
     <!-- Fills in the options. Runs once: before the pages, or in the execute sequence when there are none -->
     <CustomAction Id="CmscPrepare" BinaryRef="CmscSetup" DllEntry="CmscPrepare"
       Execute="firstSequence" Return="ignore" />
+    <CustomAction Id="CmscBrowse" BinaryRef="CmscSetup" DllEntry="CmscBrowse" Return="ignore" />
     <CustomAction Id="CmscCheckOptions" BinaryRef="CmscSetup" DllEntry="CmscCheckOptions" Return="ignore" />
     <!-- Opens the folder with the user's settings and scripts and says that it was kept -->
     <CustomAction Id="CmscFarewell" BinaryRef="CmscSetup" DllEntry="CmscFarewell" Return="ignore" />
@@ -186,6 +187,9 @@
       with a higher order: of several NewDialog events whose condition holds, the last one wins.
     -->
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <!-- Drawn by scripts\make-assets.ps1 -->
+    <WixVariable Id="WixUIBannerBmp" Value="banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="dialog.bmp" />
     <UI>
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
         Order="5" Condition="NOT Installed" />
@@ -205,11 +209,17 @@
 
         <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="330" Height="12"
           Text="Script &amp;folder (the menu lists the scripts of this folder):" />
-        <Control Id="Folder" Type="Edit" X="20" Y="74" Width="330" Height="18" Property="SCRIPTFOLDER" Text="{259}"
+        <Control Id="Folder" Type="Edit" X="20" Y="74" Width="268" Height="18" Property="SCRIPTFOLDER" Text="{259}"
           DisableCondition="CMSC_HASCONFIG" />
+        <Control Id="Browse" Type="PushButton" X="294" Y="74" Width="56" Height="18" Text="B&amp;rowse..."
+          DisableCondition="CMSC_HASCONFIG">
+          <Publish Event="DoAction" Value="CmscBrowse" Order="1" />
+          <!-- Setting the property by an event (not by the action) is what makes the field show it -->
+          <Publish Property="SCRIPTFOLDER" Value="[CMSC_BROWSED]" Order="2" Condition="CMSC_BROWSED" />
+        </Control>
         <Control Id="FolderNew" Type="Text" X="20" Y="97" Width="330" Height="36" NoPrefix="yes"
           HideCondition="CMSC_HASCONFIG"
-          Text="If you already keep your scripts in a folder, enter its full path. Leave the field empty to get a new folder: [AppDataFolder]CMScriptCaller\scripts" />
+          Text="If you already keep your scripts in a folder, enter or browse to it. Leave the field empty to get a new folder: [AppDataFolder]CMScriptCaller\scripts" />
         <Control Id="FolderKept" Type="Text" X="20" Y="97" Width="330" Height="36" NoPrefix="yes"
           Hidden="yes" ShowCondition="CMSC_HASCONFIG"
           Text="You have used CMScriptCaller before, and its settings are kept. The folder can be changed at any time with &quot;CMScriptCaller Settings&quot; in the Start menu." />

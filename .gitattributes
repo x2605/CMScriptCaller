@@ -9,3 +9,4 @@
 *.rs  text eol=lf
 *.png binary
 *.ico binary
+*.bmp binary
