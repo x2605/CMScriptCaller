@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Installer for CMScriptCaller. Built by build.ps1, which passes:
+    Version : the version of Cargo.toml (major.minor.patch)
+    AppDir  : the staged install folder content (dist\app)
+
+  The installation is per machine: the files go to Program Files and the package signer is
+  trusted machine-wide, both of which need administrator rights. The context menu entry itself
+  is registered per user, by cmscript_caller_host.exe (see src/setup.rs for what each command does).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="CMScriptCaller"
+    Manufacturer="x2605"
+    Version="$(Version)"
+    UpgradeCode="23FCEF55-AFF0-4626-B59B-D5D6CE420D28"
+    Scope="perMachine"
+    InstallerVersion="500"
+    Compressed="yes">
+
+    <SummaryInformation Description="Run your own scripts from the Windows 11 Explorer context menu" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- An upgrade removes the old version completely first (its uninstall actions run), then installs the new one -->
+    <MajorUpgrade DowngradeErrorMessage="A newer version of CMScriptCaller is already installed." />
+
+    <!-- The Windows 11 context menu and the package manifest both need build 22000 or later.
+         (The version properties of Windows Installer itself report the same value on Windows 10 and 11.) -->
+    <Property Id="WINDOWSBUILDNUMBER">
+      <RegistrySearch
+        Id="WindowsBuildNumber"
+        Root="HKLM"
+        Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+        Name="CurrentBuildNumber"
+        Type="raw" />
+    </Property>
+    <Launch
+      Condition="Installed OR WINDOWSBUILDNUMBER &gt;= 22000"
+      Message="CMScriptCaller needs Windows 11." />
+
+    <Icon Id="AppIcon" SourceFile="app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/x2605/CMScriptCaller" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="CMScriptCaller">
+        <Directory Id="AssetsFolder" Name="Assets" />
+        <Directory Id="ExamplesFolder" Name="examples" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MenuFolder" Name="x2605" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
+      <Component Id="Host">
+        <File Id="HostExe" Source="$(AppDir)\cmscript_caller_host.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="ShellExtension">
+        <File Id="ShellExtensionDll" Source="$(AppDir)\cmscript_caller.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="SparsePackage">
+        <File Id="SparsePackageMsix" Source="$(AppDir)\CMScriptCaller.msix" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Start menu group "x2605", for all users -->
+    <ComponentGroup Id="StartMenu" Directory="MenuFolder">
+      <Component Id="Shortcuts">
+        <!-- Opens the current user's config file (creating it first if needed) -->
+        <Shortcut
+          Id="SettingsShortcut"
+          Name="CMScriptCaller Settings"
+          Description="Edit the CMScriptCaller configuration file"
+          Target="[#HostExe]"
+          Arguments="--edit-config"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="AppIcon" />
+        <Shortcut
+          Id="UninstallShortcut"
+          Name="Uninstall CMScriptCaller"
+          Description="Remove CMScriptCaller from this computer"
+          Target="[System64Folder]msiexec.exe"
+          Arguments="/x [ProductCode]" />
+        <!-- Only goes away when no other shortcut is left in the group -->
+        <RemoveFolder Id="RemoveMenuFolder" On="uninstall" />
+        <!-- Windows Installer wants a registry value, not a file, as the key path of a component
+             that consists of shortcuts -->
+        <RegistryValue Root="HKCU" Key="Software\x2605\CMScriptCaller" Name="StartMenuShortcuts"
+          Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Assets" Directory="AssetsFolder">
+      <Files Include="$(AppDir)\Assets\**" />
+    </ComponentGroup>
+
+    <!-- Copied into each user's script folder on that user's first registration -->
+    <ComponentGroup Id="Examples" Directory="ExamplesFolder">
+      <Files Include="$(AppDir)\examples\**" />
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="CMScriptCaller" Level="1">
+      <ComponentGroupRef Id="Program" />
+      <ComponentGroupRef Id="StartMenu" />
+      <ComponentGroupRef Id="Assets" />
+      <ComponentGroupRef Id="Examples" />
+    </Feature>
+
+    <!--
+      Setup actions. Each runs a command of the installed host exe through WixQuietExec, which
+      keeps the window hidden and copies the command's output into the MSI log
+      (msiexec /i CMScriptCaller.msi /l*v install.log).
+
+      A deferred action receives its command line through a property named like the action.
+    -->
+    <SetProperty Id="CmscMachineInstall" Sequence="execute" Before="CmscMachineInstall"
+      Value="&quot;[#HostExe]&quot; --machine-install" />
+    <SetProperty Id="CmscMachineRollback" Sequence="execute" Before="CmscMachineRollback"
+      Value="&quot;[#HostExe]&quot; --machine-uninstall" />
+    <SetProperty Id="CmscUserRegister" Sequence="execute" Before="CmscUserRegister"
+      Value="&quot;[#HostExe]&quot; --register" />
+    <SetProperty Id="CmscUserUnregister" Sequence="execute" Before="CmscUserUnregister"
+      Value="&quot;[#HostExe]&quot; --unregister" />
+    <SetProperty Id="CmscMachineUninstall" Sequence="execute" Before="CmscMachineUninstall"
+      Value="&quot;[#HostExe]&quot; --machine-uninstall" />
+
+    <!-- As the system account: trust the package signer, set up registration at sign-in -->
+    <CustomAction Id="CmscMachineInstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+      Execute="deferred" Impersonate="no" Return="check" />
+    <!-- Undoes CmscMachineInstall and CmscUserRegister when a first-time installation fails later on -->
+    <CustomAction Id="CmscMachineRollback" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+      Execute="rollback" Impersonate="no" Return="ignore" />
+    <!-- As the installing user: register the package, create the config and the example scripts -->
+    <CustomAction Id="CmscUserRegister" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+      Execute="deferred" Impersonate="yes" Return="check" />
+    <!-- Removal must not be stopped by a failing action: the files are deleted either way -->
+    <CustomAction Id="CmscUserUnregister" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+      Execute="deferred" Impersonate="yes" Return="ignore" />
+    <!-- As the system account: remove the package for all users, undo CmscMachineInstall, wait for the DLL to be released -->
+    <CustomAction Id="CmscMachineUninstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+      Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <!-- Removal (also the removal of the old version during an upgrade): while the files are still there -->
+      <Custom Action="CmscUserUnregister" Before="CmscMachineUninstall" Condition="REMOVE = &quot;ALL&quot;" />
+      <Custom Action="CmscMachineUninstall" Before="RemoveFiles" Condition="REMOVE = &quot;ALL&quot;" />
+
+      <!-- Installation and repair: once the files are in place -->
+      <Custom Action="CmscMachineRollback" After="InstallFiles" Condition="NOT Installed" />
+      <Custom Action="CmscMachineInstall" After="CmscMachineRollback" Condition="REMOVE &lt;&gt; &quot;ALL&quot;" />
+      <Custom Action="CmscUserRegister" After="CmscMachineInstall" Condition="REMOVE &lt;&gt; &quot;ALL&quot;" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

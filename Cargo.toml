@@ -1,0 +1,51 @@
+[package]
+name = "cmscript_caller"
+version = "1.1.0"
+edition = "2021"
+description = "Run your own scripts from the Windows 11 Explorer context menu"
+repository = "https://github.com/x2605/CMScriptCaller"
+license = "MIT"
+publish = false
+
+[lib]
+name = "cmscript_caller"
+# cdylib = the COM server that Explorer loads, rlib = lets tests/ and the host exe call into it
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+# The executable that the sparse package's Application element requires. It also shows the
+# popup menu of folderMode "popup" and carries the installer's setup commands.
+name = "cmscript_caller_host"
+path = "src/bin/host.rs"
+
+[dependencies]
+serde_json = "1"
+windows-core = "0.62"
+windows-future = "0.3"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "ApplicationModel",
+    "Foundation",
+    "Foundation_Collections",
+    "Management_Deployment",
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
