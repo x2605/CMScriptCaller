@@ -30,7 +30,7 @@ Windows trusts what is signed with that certificate. If you would rather not, se
 
 The installer asks three things:
 
-- **Where to install.** `C:\Program Files\CMScriptCaller` unless you change it.
+- **Where to install.** `C:\Program Files\x2605\CMScriptCaller` unless you change it.
 - **Your script folder.** If you already keep your scripts somewhere, enter that folder. Left
   empty, you get a new folder, `%APPDATA%\CMScriptCaller\scripts`. If you have used
   CMScriptCaller before, your existing settings are kept and this cannot be changed here.

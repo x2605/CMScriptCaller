@@ -65,10 +65,13 @@
     <Property Id="EXAMPLES" Secure="yes" />
     <Property Id="CMSCSCRIPTFOLDERARG" Secure="yes" />
 
+    <!-- Program Files\x2605\CMScriptCaller: one folder per publisher, the programs inside it -->
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="CMScriptCaller">
-        <Directory Id="AssetsFolder" Name="Assets" />
-        <Directory Id="ExamplesFolder" Name="examples" />
+      <Directory Id="PublisherFolder" Name="x2605">
+        <Directory Id="INSTALLFOLDER" Name="CMScriptCaller">
+          <Directory Id="AssetsFolder" Name="Assets" />
+          <Directory Id="ExamplesFolder" Name="examples" />
+        </Directory>
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
