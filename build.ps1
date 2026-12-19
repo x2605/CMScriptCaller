@@ -15,7 +15,9 @@
 param(
     # SHA1 thumbprint of a code signing certificate in CurrentUser\My. Its subject must equal the
     # Publisher attribute in package\AppxManifest.xml.
-    [string]$Thumbprint
+    [string]$Thumbprint,
+    # The RFC 3161 timestamp server that countersigns the signatures. Only contacted when signing.
+    [string]$TimestampUrl = 'http://timestamp.digicert.com'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -106,10 +108,10 @@ if ($LASTEXITCODE -ne 0) { throw 'makeappx failed' }
 # 6. sign what the installer carries. This has to happen before the installer is built, because
 #    it embeds these files. (One signtool run for all three: a hardware token then asks for its
 #    PIN once, not once per file.)
-#    No timestamp server is contacted, so the signatures are valid for as long as the certificate is.
+#    The signatures get a timestamp, so that they stay valid after the certificate has expired.
 if ($Thumbprint) {
     $signtool = Find-SdkTool 'signtool.exe'
-    & $signtool sign /fd SHA256 /sha1 $Thumbprint `
+    & $signtool sign /fd SHA256 /td SHA256 /tr $TimestampUrl /sha1 $Thumbprint `
         (Join-Path $app 'cmscript_caller.dll') `
         (Join-Path $app 'cmscript_caller_host.exe') `
         $msix | Out-Host
@@ -136,7 +138,7 @@ Remove-Item ([System.IO.Path]::ChangeExtension($msi, '.wixpdb')) -ErrorAction Si
 
 # 8. sign the installer itself
 if ($Thumbprint) {
-    & $signtool sign /fd SHA256 /sha1 $Thumbprint $msi | Out-Host
+    & $signtool sign /fd SHA256 /td SHA256 /tr $TimestampUrl /sha1 $Thumbprint $msi | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
 }
 

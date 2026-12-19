@@ -1,6 +1,6 @@
 [package]
 name = "cmscript_caller"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 description = "Run your own scripts from the Windows 11 Explorer context menu"
 repository = "https://github.com/x2605/CMScriptCaller"
