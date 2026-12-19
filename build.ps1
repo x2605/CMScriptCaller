@@ -56,7 +56,9 @@ function Copy-WithRetry([string[]]$source, [string]$destination) {
 Push-Location $root
 try {
     # 1. version: Cargo.toml is the single place it is written down
-    $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+    # --locked: fail instead of rewriting Cargo.lock, so that a build never changes a tracked file.
+    # (After changing the version in Cargo.toml, run 'cargo update --workspace' and commit both files.)
+    $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
     $version = ($metadata.packages | Where-Object { $_.name -eq 'cmscript_caller' }).version
     if ($version -notmatch '^\d+\.\d+\.\d+$') {
@@ -65,7 +67,7 @@ try {
     Write-Host "Building CMScriptCaller $version"
 
     # 2. compile
-    cargo build --release
+    cargo build --release --locked
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 }
 finally { Pop-Location }

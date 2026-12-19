@@ -21,6 +21,69 @@ cargo test
 `build.ps1` must run through to the installer. To try your change in Explorer, see
 "Building from source" in the [README](README.md).
 
+## Releasing
+
+A release is one patch version, and it becomes exactly one commit on `rc` and `main`.
+Nothing in these steps is automated: signing needs the maintainer's hardware token, and the
+installer is tried by hand.
+
+1. **Set the version, on `dev`.** Change `version` in `Cargo.toml`, then update the lock file and
+   commit both:
+
+   ```powershell
+   cargo update --workspace
+   git commit -am "Bump the version to 1.2.3"
+   ```
+
+   `build.ps1` builds with `--locked` and refuses to run when the two files disagree, so a build
+   never leaves a modified file behind.
+
+2. **Build and try it, still on `dev`.**
+
+   ```powershell
+   cargo test
+   .\build.ps1 -Thumbprint <thumbprint>
+   ```
+
+   Install `dist\CMScriptCaller-1.2.3-x64.msi`, use the menu, uninstall, install again. Fix what
+   turns up on `dev` and repeat this step.
+
+3. **Push `dev`.**
+
+   ```powershell
+   git push origin dev
+   ```
+
+4. **Put the release on `rc` as a single commit.** The commit is a snapshot: it makes `rc` hold
+   exactly the files of `dev`, whatever happened on `dev` in between. (This is not a merge, so
+   there is never a conflict to resolve.)
+
+   ```powershell
+   git switch rc                 # the very first time: git switch --orphan rc
+   git restore --source=dev --staged --worktree .
+   git commit -m "CMScriptCaller 1.2.3"
+   git diff dev rc               # must print nothing
+   ```
+
+   Because `rc` now has the same files as the `dev` commit that was built in step 2, the
+   installer from step 2 is the release build. There is nothing to rebuild.
+
+5. **Move `main` to it, tag it, push.**
+
+   ```powershell
+   git switch main               # the very first time: git branch main rc; git switch main
+   git merge --ff-only rc
+   git tag v1.2.3
+   git push origin rc main v1.2.3
+   git switch dev
+   ```
+
+6. **Publish** the installer from step 2 as a GitHub release of that tag:
+
+   ```powershell
+   gh release create v1.2.3 dist\CMScriptCaller-1.2.3-x64.msi --title "CMScriptCaller 1.2.3" --notes "..."
+   ```
+
 ## Conventions
 
 - Comments, documentation and commit messages are written in English.
