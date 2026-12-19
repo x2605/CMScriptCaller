@@ -98,7 +98,7 @@ scripts: edit them, move them, or delete the folder.
 | `open_cmd_here.cmd` | Opens a command prompt in the folder. |
 | `rename\add_prefix.ps1`, `rename\add_suffix.ps1` | Asks for a text and adds it to the names. |
 | `rename\trim_name_left.ps1`, `rename\trim_name_right.ps1` | Asks for a number and cuts that many characters off the names. |
-| `files\sha256.ps1` | Prints the SHA-256 hash of the selected files. |
+| `files\sha256.ps1`, `files\md5.ps1` | Prints the SHA-256 / MD5 hash of the selected files. |
 | `files\folder_tree.ps1` | Writes the folder structure to `FOLDER_TREE.txt`, honoring `.gitignore`. |
 | `files\collect_files.ps1` | Copies files from a folder tree into one flat folder, honoring `.gitignore`. |
 
