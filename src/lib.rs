@@ -2,11 +2,11 @@
 //!
 //! Right-click -> "Run script" (the config's `menuTitle`) -> the files of the script folder.
 //! The list is rebuilt from the folder every time the menu opens (`EnumSubCommands`).
-//! The Windows 11 context menu expands only one level of submenu, so scripts in subfolders go
-//! into the same list under a `folder\file` title, with a separator between folder groups
-//! (`config::Config::scan`). With `folderMode` set to `"popup"`, a subfolder becomes a single
-//! entry instead, and clicking it shows its content as a nested popup menu at the cursor
-//! (the `popup` module).
+//! The Windows 11 context menu expands only one level of submenu, so a subfolder is a single
+//! entry, and clicking it shows its content as a nested popup menu at the cursor (the `popup`
+//! module). With `folderMode` set to `"flat"`, scripts in subfolders go into the same list
+//! instead, under a `folder\file` title, with a separator between folder groups
+//! (`config::Config::scan`).
 //!
 //! There are two classes sharing one implementation; only the mode differs:
 //! - [`CLSID_ITEMS`]      : right-click on selected files / folders. The whole selection becomes

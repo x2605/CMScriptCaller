@@ -112,7 +112,8 @@ Open **CMScriptCaller Settings** from the Start menu. It opens your configuratio
   "menuTitle": "Run script",
   "scriptFolder": "C:\\Users\\you\\AppData\\Roaming\\CMScriptCaller\\scripts",
   "supportedExtensions": ["bat", "cmd", "ps1", "exe"],
-  "folderMode": "flat"
+  "folderMode": "popup",
+  "// folderMode": "popup: a subfolder opens as its own menu. flat: scripts of subfolders are listed in the same menu."
 }
 ```
 
@@ -125,7 +126,8 @@ Open **CMScriptCaller Settings** from the Start menu. It opens your configuratio
 | `debugLog` | `true` writes a log of the popup menu to `%APPDATA%\CMScriptCaller\popup.log`. |
 
 A change takes effect the next time the menu opens. A key that is missing or malformed falls
-back to its default. The settings are per user: every user of the computer has their own file
+back to its default. JSON has no comments; the `// folderMode` line is a note, and keys that are
+not in the table are ignored. The settings are per user: every user of the computer has their own file
 and their own script folder.
 
 ### Subfolders
@@ -133,11 +135,11 @@ and their own script folder.
 The Windows 11 context menu can only open one level of submenu, so there are two ways to show
 subfolders of the script folder:
 
-- **`"flat"`** (default): scripts in subfolders are listed in the same menu, named
-  `folder\script.ps1`, with a separator line between folders.
-- **`"popup"`**: each subfolder is a single entry. Clicking it opens a classic popup menu at the
-  mouse pointer, in which folders nest to any depth. It can be driven by keyboard: arrow keys,
-  Enter, Esc, and the first letter of an entry.
+- **`"popup"`** (default): each subfolder is a single entry. Clicking it opens a classic popup
+  menu at the mouse pointer, in which folders nest to any depth. It can be driven by keyboard:
+  arrow keys, Enter, Esc, and the first letter of an entry.
+- **`"flat"`**: scripts in subfolders are listed in the same menu, named `folder\script.ps1`,
+  with a separator line between folders.
 
 In both modes, folders whose name starts with a dot and hidden folders are skipped (so a `.git`
 folder does no harm), folders without any script are not shown, and nesting stops at 8 levels.

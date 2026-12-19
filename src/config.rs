@@ -27,10 +27,20 @@ pub enum Entry {
 /// How subfolders appear in the menu (the config's `folderMode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FolderMode {
-    /// Scripts of subfolders are spread into the same list as `folder\file` (default)
+    /// Scripts of subfolders are spread into the same list as `folder\file`
     Flat,
-    /// A subfolder is one entry; clicking it shows a nested popup menu at the cursor
+    /// A subfolder is one entry; clicking it shows a nested popup menu at the cursor (default)
     Popup,
+}
+
+impl FolderMode {
+    /// The value written in the config file.
+    pub fn name(self) -> &'static str {
+        match self {
+            FolderMode::Flat => "flat",
+            FolderMode::Popup => "popup",
+        }
+    }
 }
 
 /// Content of one folder (used to build the popup menu). Subfolders without any script are left out.
@@ -76,6 +86,11 @@ fn sort_by_name(paths: &mut [PathBuf]) {
 const FALLBACK_SCRIPT_FOLDER: &str = "C:\\Scripts";
 const DEFAULT_MENU_TITLE: &str = "Run script";
 const DEFAULT_EXTENSIONS: [&str; 4] = ["bat", "cmd", "ps1", "exe"];
+/// JSON has no comments, so the initial config file explains `folderMode` in a key of its own.
+/// Nothing reads that key.
+const FOLDER_MODE_NOTE_KEY: &str = "// folderMode";
+const FOLDER_MODE_NOTE: &str =
+    "popup: a subfolder opens as its own menu. flat: scripts of subfolders are listed in the same menu.";
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -96,7 +111,7 @@ impl Default for Config {
                 .unwrap_or_else(|| PathBuf::from(FALLBACK_SCRIPT_FOLDER)),
             menu_title: DEFAULT_MENU_TITLE.to_string(),
             extensions: DEFAULT_EXTENSIONS.iter().map(|s| s.to_string()).collect(),
-            folder_mode: FolderMode::Flat,
+            folder_mode: FolderMode::Popup,
             debug_log: false,
         }
     }
@@ -162,9 +177,12 @@ impl Config {
                 .collect();
         }
         if let Some(s) = value.get("folderMode").and_then(|v| v.as_str()) {
-            // An unknown value keeps the default (flat)
-            if s.trim().eq_ignore_ascii_case("popup") {
-                config.folder_mode = FolderMode::Popup;
+            // An unknown value keeps the default
+            let name = s.trim();
+            for mode in [FolderMode::Flat, FolderMode::Popup] {
+                if name.eq_ignore_ascii_case(mode.name()) {
+                    config.folder_mode = mode;
+                }
             }
         }
         if let Some(flag) = value.get("debugLog").and_then(|v| v.as_bool()) {
@@ -176,18 +194,28 @@ impl Config {
     /// Writes this config to `path` as the initial config file. Failures are ignored: the menu
     /// still works from the in-memory default values.
     pub(crate) fn write_default(&self, path: &Path) {
-        let json = serde_json::json!({
-            "menuTitle": self.menu_title,
-            "scriptFolder": self.script_folder.to_string_lossy(),
-            "supportedExtensions": self.extensions,
-            "folderMode": "flat",
-        });
         if let Some(dir) = path.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        if let Ok(text) = serde_json::to_string_pretty(&json) {
-            let _ = fs::write(path, text);
-        }
+        let _ = fs::write(path, self.default_text());
+    }
+
+    /// The text of the initial config file. Written line by line rather than through a JSON
+    /// map, so that the keys keep this order and the note sits right below the key it explains.
+    fn default_text(&self) -> String {
+        let text = |value: &str| serde_json::Value::from(value).to_string();
+        let extensions: Vec<String> = self.extensions.iter().map(|extension| text(extension)).collect();
+        [
+            "{".to_string(),
+            format!("  \"menuTitle\": {},", text(&self.menu_title)),
+            format!("  \"scriptFolder\": {},", text(&self.script_folder.to_string_lossy())),
+            format!("  \"supportedExtensions\": [{}],", extensions.join(", ")),
+            format!("  \"folderMode\": {},", text(self.folder_mode.name())),
+            format!("  {}: {}", text(FOLDER_MODE_NOTE_KEY), text(FOLDER_MODE_NOTE)),
+            "}".to_string(),
+            String::new(),
+        ]
+        .join("\r\n")
     }
 
     /// The list of menu entries: [`Self::scan_flat`] or [`Self::scan_popup`], depending on `folder_mode`.
@@ -388,7 +416,7 @@ mod tests {
         fs::write(dir.join("only_text").join("readme.txt"), b"").unwrap();
         fs::write(dir.join(".git").join("hook.ps1"), b"").unwrap();
 
-        let config = Config { script_folder: dir.clone(), ..Config::default() };
+        let config = Config { script_folder: dir.clone(), folder_mode: FolderMode::Flat, ..Config::default() };
         // an empty title = a separator
         assert_eq!(
             titles(&config),
@@ -414,7 +442,7 @@ mod tests {
         fs::create_dir_all(dir.join("other")).unwrap();
         fs::write(dir.join("mid").join("leaf").join("x.ps1"), b"").unwrap();
         fs::write(dir.join("other").join("y.ps1"), b"").unwrap();
-        let config = Config { script_folder: dir.clone(), ..Config::default() };
+        let config = Config { script_folder: dir.clone(), folder_mode: FolderMode::Flat, ..Config::default() };
         assert_eq!(titles(&config), vec!["mid\\leaf\\x.ps1", "", "other\\y.ps1"]);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -430,7 +458,7 @@ mod tests {
         // The only script sits in a folder at depth MAX_DEPTH + 1 -> it must not be listed
         fs::create_dir_all(&deepest).unwrap();
         fs::write(deepest.join("x.ps1"), b"").unwrap();
-        let config = Config { script_folder: dir.clone(), ..Config::default() };
+        let config = Config { script_folder: dir.clone(), folder_mode: FolderMode::Flat, ..Config::default() };
         assert!(config.scan().is_empty());
 
         // A file one level up (depth MAX_DEPTH) is included
@@ -447,9 +475,37 @@ mod tests {
         assert_eq!(config.folder_mode, FolderMode::Popup);
         assert!(config.debug_log);
 
-        let config = Config::parse(br#"{"folderMode":"something"}"#);
+        let config = Config::parse(br#"{"folderMode":" FLAT "}"#);
         assert_eq!(config.folder_mode, FolderMode::Flat);
+
+        // An unknown value and a missing key both give the default
+        let config = Config::parse(br#"{"folderMode":"something"}"#);
+        assert_eq!(config.folder_mode, FolderMode::Popup);
         assert!(!config.debug_log);
+        assert_eq!(Config::parse(b"{}").folder_mode, FolderMode::Popup);
+    }
+
+    #[test]
+    fn default_text_is_json_that_reads_back_the_same() {
+        let config = Config {
+            script_folder: PathBuf::from("C:\\Users\\\"한글\" 폴더\\scripts"),
+            menu_title: "Run \"it\"".to_string(),
+            ..Config::default()
+        };
+        let text = config.default_text();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["folderMode"], "popup");
+        assert!(value[FOLDER_MODE_NOTE_KEY].as_str().unwrap().contains("flat"));
+        // The note directly follows the key it explains
+        let lines: Vec<&str> = text.lines().collect();
+        let at = lines.iter().position(|line| line.contains("\"folderMode\"")).unwrap();
+        assert!(lines[at + 1].contains(FOLDER_MODE_NOTE_KEY));
+
+        let read = Config::parse(text.as_bytes());
+        assert_eq!(read.script_folder, config.script_folder);
+        assert_eq!(read.menu_title, config.menu_title);
+        assert_eq!(read.extensions, config.extensions);
+        assert_eq!(read.folder_mode, FolderMode::Popup);
     }
 
     #[test]
