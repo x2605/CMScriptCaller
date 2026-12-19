@@ -59,7 +59,7 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW, RegGetValueW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE,
-    KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_SZ,
+    KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -101,10 +101,13 @@ const EXAMPLES_VALUE: &str = "Examples";
 const ACTIVE_SETUP_KEY: &str =
     "SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{0024ECF2-BCB3-4FA5-9307-AAF3967D2538}";
 
-/// The Start menu group of the publisher, relative to the all-users Start menu, and the
-/// shortcuts in it that belong to this program (the names given in `installer/Package.wxs`).
-/// Anything else in the group means that another program of the same publisher is installed.
+/// The Start menu group of the publisher, relative to `%ProgramData%` (the Start menu of all
+/// users) or to a user's `AppData\Roaming`, and the shortcuts in it that belong to this program
+/// (the names given in `installer/Package.wxs`). Anything else in such a group means that
+/// another program of the same publisher is installed.
 const MENU_GROUP: &str = "Microsoft\\Windows\\Start Menu\\Programs\\x2605";
+/// Holds `ProfilesDirectory`, the folder that the user profiles are in.
+const PROFILE_LIST_KEY: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList";
 const OWN_SHORTCUTS: [&str; 2] = ["CMScriptCaller Settings.lnk", "Uninstall CMScriptCaller.lnk"];
 
 /// How long `--machine-uninstall` waits for the COM surrogate to let go of the DLL.
@@ -485,23 +488,31 @@ fn machine_uninstall(install_dir: &Path) {
 
     // The certificate goes only when this program added it, and when no other program of the
     // same publisher is installed: such a program is signed with the same certificate.
-    let others = std::env::var_os("ProgramData")
-        .map(|data| other_programs_in(&Path::new(&data).join(MENU_GROUP)))
-        .unwrap_or_default();
+    let others: Vec<String> = menu_groups().iter().flat_map(|group| other_programs_in(group)).collect();
+    let mut kept = false;
     match read_string(MACHINE_KEY, TRUSTED_SIGNER_VALUE) {
-        Some(thumbprint) if !others.is_empty() => say(&format!(
-            "kept the signer certificate {thumbprint}: the publisher's Start menu group still holds {}",
-            others.join(", ")
-        )),
+        Some(thumbprint) if !others.is_empty() => {
+            kept = true;
+            say(&format!(
+                "kept the signer certificate {thumbprint}: the publisher's Start menu group still holds {}",
+                others.join(", ")
+            ));
+        }
         Some(thumbprint) => match untrust_signer(&thumbprint) {
             Ok(()) => say(&format!("removed the signer certificate {thumbprint} from the trust store")),
             Err(message) => say(&format!("could not remove the signer certificate {thumbprint}: {message}")),
         },
         None => say("the signer certificate was not added by this program -> left alone"),
     }
-    delete_key(MACHINE_KEY);
-    // Only goes away when nothing else of the same vendor is left under it
-    delete_key(MACHINE_KEY_PARENT);
+    if kept {
+        // The record of having added the certificate stays with it: a later installation finds
+        // the certificate trusted already, and its uninstall still knows to remove it
+        say(&format!("kept HKLM\\{MACHINE_KEY}, which records that"));
+    } else {
+        delete_key(MACHINE_KEY);
+        // Only goes away when nothing else of the same vendor is left under it
+        delete_key(MACHINE_KEY_PARENT);
+    }
 
     // A surrogate process still has the DLL loaded. Ending it lets the installer delete the file
     // instead of scheduling it for the next restart.
@@ -510,6 +521,26 @@ fn machine_uninstall(install_dir: &Path) {
     if !wait_until_unlocked(&dll, UNLOCK_TIMEOUT) {
         say(&format!("{} is still in use; the installer may ask for a restart", dll.display()));
     }
+}
+
+/// Every place the publisher's Start menu group can be: the Start menu of all users, and that
+/// of each user profile. (This runs as the system account, so "the current user" is nobody.)
+fn menu_groups() -> Vec<PathBuf> {
+    let mut groups = Vec::new();
+    if let Some(data) = std::env::var_os("ProgramData") {
+        groups.push(Path::new(&data).join(MENU_GROUP));
+    }
+    let profiles = read_string(PROFILE_LIST_KEY, "ProfilesDirectory")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("PUBLIC").and_then(|public| Path::new(&public).parent().map(Path::to_path_buf)));
+    if let Some(entries) = profiles.and_then(|profiles| std::fs::read_dir(profiles).ok()) {
+        groups.extend(
+            entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.path().join("AppData").join("Roaming").join(MENU_GROUP)),
+        );
+    }
+    groups
 }
 
 /// What the publisher's Start menu group holds besides the shortcuts of this program.
@@ -990,15 +1021,19 @@ pub(crate) struct SignerInfo {
     /// Not issued by a certificate authority, so Windows trusts it only once it is added to the
     /// trust store
     pub self_signed: bool,
+    /// In the machine's trust store already
+    pub trusted: bool,
 }
 
 /// `None` when the file is not signed.
 pub(crate) fn signer_info(file: &Path) -> Option<SignerInfo> {
     let signer = Signer::of(file).ok()?;
+    let thumbprint = signer.thumbprint().ok()?;
     Some(SignerInfo {
         subject: signer.subject(),
-        thumbprint: hex(&signer.thumbprint().ok()?).to_uppercase(),
+        thumbprint: hex(&thumbprint).to_uppercase(),
         self_signed: signer.is_self_signed(),
+        trusted: TrustStore::open(Access::Read).is_ok_and(|store| store.contains(&thumbprint)),
     })
 }
 
@@ -1105,7 +1140,7 @@ fn read_string(key: &str, name: &str) -> Option<String> {
     let (key, name) = (HSTRING::from(key), HSTRING::from(name));
     unsafe {
         let mut size = 0u32;
-        let sized = RegGetValueW(HKEY_LOCAL_MACHINE, &key, &name, RRF_RT_REG_SZ, None, None, Some(&mut size));
+        let sized = RegGetValueW(HKEY_LOCAL_MACHINE, &key, &name, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, None, None, Some(&mut size));
         if sized != ERROR_SUCCESS {
             return None;
         }
@@ -1115,7 +1150,7 @@ fn read_string(key: &str, name: &str) -> Option<String> {
             HKEY_LOCAL_MACHINE,
             &key,
             &name,
-            RRF_RT_REG_SZ,
+            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
             None,
             Some(buffer.as_mut_ptr() as *mut c_void),
             Some(&mut size),
@@ -1350,6 +1385,24 @@ mod tests {
         assert!(!root.join("other").exists());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_string_expands_environment_variables() {
+        // Stored as "%SystemDrive%\\Users"
+        let profiles = read_string(PROFILE_LIST_KEY, "ProfilesDirectory").unwrap();
+        assert!(!profiles.contains('%') && Path::new(&profiles).is_dir(), "{profiles}");
+    }
+
+    #[test]
+    fn menu_groups_cover_all_users_and_each_profile() {
+        let groups = menu_groups();
+        let data = PathBuf::from(std::env::var_os("ProgramData").unwrap());
+        assert!(groups.contains(&data.join(MENU_GROUP)));
+        // The profile of whoever runs the tests is one of them
+        let own = PathBuf::from(std::env::var_os("USERPROFILE").unwrap());
+        let own_group = own.join("AppData").join("Roaming").join(MENU_GROUP);
+        assert!(groups.iter().any(|group| same_path(group, &own_group)), "{groups:?}");
     }
 
     #[test]

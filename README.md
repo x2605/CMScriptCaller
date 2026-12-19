@@ -172,7 +172,7 @@ When there is no script at all, the **Run script** entry is hidden.
 
 Use **Uninstall CMScriptCaller** in the Start menu, or *Settings > Apps > Installed apps*. This
 removes the program, the menu entry for all users and the certificate. (The certificate stays
-when it was trusted before the installation, or when the Start menu group **x2605** still holds
+when it was trusted before the installation, or when a Start menu group **x2605** (of all users or of any one user) still holds
 another program: that one is signed with the same certificate.)
 
 Your configuration and scripts in `%APPDATA%\CMScriptCaller` are kept. The uninstaller opens

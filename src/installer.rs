@@ -18,8 +18,8 @@
 //!   shows the script folder of that file, read-only)
 //! - `CMSC_SIGNER`, `CMSC_THUMBPRINT`: the certificate this build is signed with, for the page
 //!   that asks whether to trust it
-//! - `CMSC_NEEDTRUST`: set unless that certificate was issued by a certificate authority (the
-//!   page is skipped then: nothing gets added to the trust store)
+//! - `CMSC_NEEDTRUST`: set when that certificate has to be added to the trust store. Not set (and
+//!   the page skipped) when a certificate authority issued it, or when it is trusted already.
 //! - `CMSC_OPTIONS_VALID`: `1` when `CmscCheckOptions` accepted the page
 //! - `CMSC_BROWSED`: the folder picked with `CmscBrowse` (empty when the picker was cancelled)
 
@@ -108,7 +108,8 @@ pub extern "system" fn CmscPrepare(handle: u32) -> u32 {
         Some(signer) => {
             session.set_property("CMSC_SIGNER", &signer.subject);
             session.set_property("CMSC_THUMBPRINT", &signer.thumbprint);
-            session.set_property("CMSC_NEEDTRUST", if signer.self_signed { "1" } else { "" });
+            let needed = signer.self_signed && !signer.trusted;
+            session.set_property("CMSC_NEEDTRUST", if needed { "1" } else { "" });
         }
         None => {
             session.set_property("CMSC_SIGNER", "(this build is not signed, so Windows will refuse it)");
