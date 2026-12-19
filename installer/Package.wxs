@@ -182,8 +182,10 @@
     </InstallUISequence>
 
     <!--
-      Pages: Welcome, install folder, options, ready. That is the stock "InstallDir" set, minus
-      its license page, plus the options page. The stock set is rewired by additional events
+      Pages: Welcome, publisher certificate, install folder, options, ready. That is the stock
+      "InstallDir" set, minus its license page, plus the certificate page and the options page.
+      (The certificate page is left out for a build signed with a certificate that a certificate
+      authority issued: nothing is added to the trust store then.) The stock set is rewired by additional events
       with a higher order: of several NewDialog events whose condition holds, the last one wins.
     -->
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
@@ -193,7 +195,50 @@
     <UI>
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
         Order="5" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="CmscTrustDlg"
+        Order="6" Condition="NOT Installed AND CMSC_NEEDTRUST" />
       <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="5" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="CmscTrustDlg"
+        Order="6" Condition="CMSC_NEEDTRUST" />
+
+      <!-- The user has to agree before Setup may add the certificate; there is no way on without it,
+           because Windows does not register the context menu entry of a signer it does not trust -->
+      <Dialog Id="CmscTrustDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no"
+          Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes"
+          Text="{\WixUI_Font_Title}Publisher certificate" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+          Text="No certificate authority has verified this program." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="Unverified" Type="Text" X="20" Y="54" Width="330" Height="20" NoPrefix="yes"
+          Text="CMScriptCaller is signed with a certificate that its publisher created. Nobody else has confirmed who the publisher is." />
+        <Control Id="Why" Type="Text" X="20" Y="80" Width="330" Height="30" NoPrefix="yes"
+          Text="Windows only shows an entry in the Windows 11 context menu when it trusts the signer of the program. To make that possible, Setup adds this certificate to the Trusted People store of this computer:" />
+        <Control Id="Signer" Type="Text" X="33" Y="114" Width="317" Height="10" NoPrefix="yes"
+          Text="[CMSC_SIGNER]" />
+        <Control Id="Thumbprint" Type="Text" X="33" Y="125" Width="317" Height="10" NoPrefix="yes"
+          Text="SHA-1 thumbprint: [CMSC_THUMBPRINT]" />
+        <Control Id="Effect" Type="Text" X="20" Y="141" Width="330" Height="30" NoPrefix="yes"
+          Text="From then on, Windows trusts what is signed with this certificate. Uninstalling CMScriptCaller removes the certificate again, unless another program of the same publisher is still installed." />
+        <Control Id="Alternative" Type="Text" X="20" Y="175" Width="330" Height="30" NoPrefix="yes"
+          Text="If you do not want that, cancel Setup. You can build the program from its source code and sign it with a certificate of your own instead; the README explains how." />
+        <Control Id="Trust" Type="CheckBox" X="20" Y="210" Width="330" Height="14"
+          Property="CMSC_TRUST" CheckBoxValue="1" Text="I &amp;trust this publisher. Add the certificate." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)"
+          DisableCondition="CMSC_TRUST &lt;&gt; &quot;1&quot;" EnableCondition="CMSC_TRUST = &quot;1&quot;">
+          <Publish Event="NewDialog" Value="InstallDirDlg" Condition="CMSC_TRUST = &quot;1&quot;" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="WelcomeDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
       <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="CmscOptionsDlg" Order="5" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CmscOptionsDlg"
         Order="5" Condition="NOT Installed" />

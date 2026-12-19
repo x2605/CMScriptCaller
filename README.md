@@ -20,6 +20,14 @@ Download `CMScriptCaller-<version>-x64.msi` from the
 [Releases](https://github.com/x2605/CMScriptCaller/releases) page and run it. Windows asks for
 administrator approval once.
 
+**The installer is not verified by a certificate authority.** It is signed with a certificate
+that the publisher created, so Windows shows it as coming from an unknown publisher. Windows
+also refuses a context menu extension of this kind unless it trusts the signer. The installer
+therefore shows the certificate and asks for your consent to add it to the computer's
+**Trusted People** certificate store; without that consent it does not go on. From then on,
+Windows trusts what is signed with that certificate. If you would rather not, see
+[Using your own certificate](#using-your-own-certificate).
+
 The installer asks three things:
 
 - **Where to install.** `C:\Program Files\CMScriptCaller` unless you change it.
@@ -32,10 +40,7 @@ The installer asks three things:
 What the installer does:
 
 - Puts the program into the chosen folder, for all users of the computer.
-- Adds the publisher's certificate to the computer's **Trusted People** certificate store.
-  Windows only accepts a context menu extension of this kind from a signer it trusts. A
-  certificate in that store is trusted for what it signed itself and cannot vouch for anything
-  else. The uninstaller removes it again.
+- Adds the publisher's certificate to the **Trusted People** store, as agreed to above.
 - Registers the menu entry for you right away, and for every other user of the computer the next
   time they sign in.
 - Creates your configuration file and your script folder. Every other user gets theirs, with
@@ -51,6 +56,8 @@ For an unattended installation, the same choices are properties:
 ```
 msiexec /i CMScriptCaller-<version>-x64.msi /qn INSTALLFOLDER="D:\Tools\CMScriptCaller" SCRIPTFOLDER="D:\Scripts" EXAMPLES=0
 ```
+
+An unattended installation cannot ask: running it is the consent to add the certificate.
 
 ## What a script receives
 
@@ -164,7 +171,9 @@ When there is no script at all, the **Run script** entry is hidden.
 ## Uninstall
 
 Use **Uninstall CMScriptCaller** in the Start menu, or *Settings > Apps > Installed apps*. This
-removes the program, the menu entry for all users and the certificate.
+removes the program, the menu entry for all users and the certificate. (The certificate stays
+when it was trusted before the installation, or when the Start menu group **x2605** still holds
+another program: that one is signed with the same certificate.)
 
 Your configuration and scripts in `%APPDATA%\CMScriptCaller` are kept. The uninstaller opens
 that folder when it is done; delete it yourself if you no longer want it. (A script folder that
@@ -196,6 +205,27 @@ cargo test                       # unit tests and a COM smoke test
 
 `dev-register.ps1` registers the build straight from its manifest, which Windows allows without
 a signature when Developer Mode is on. It is the way to try your own changes.
+
+### Using your own certificate
+
+If you do not want to trust the publisher's certificate, build the program yourself and sign it
+with one that you created:
+
+```powershell
+$cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Your Name' `
+    -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(10)
+```
+
+Set `Publisher` in `package\AppxManifest.xml` to exactly the same subject (`CN=Your Name`), then:
+
+```powershell
+.\build.ps1 -Thumbprint $cert.Thumbprint
+```
+
+The resulting installer shows your certificate on its consent page and adds that one. To hand
+such a build to other people, give it an identity of its own as well, so that it does not clash
+with this program: the `Identity Name` in the manifest, the two class IDs (manifest and
+`src\lib.rs`), the `UpgradeCode` in `installer\Package.wxs` and the Start menu group.
 
 ### How it works
 

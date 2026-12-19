@@ -16,6 +16,10 @@
 //! - `CMSCSCRIPTFOLDERARG`: `SCRIPTFOLDER` as a quoted command line argument for `--register`
 //! - `CMSC_HASCONFIG`: set when the installing user already has a config file (the page then
 //!   shows the script folder of that file, read-only)
+//! - `CMSC_SIGNER`, `CMSC_THUMBPRINT`: the certificate this build is signed with, for the page
+//!   that asks whether to trust it
+//! - `CMSC_NEEDTRUST`: set unless that certificate was issued by a certificate authority (the
+//!   page is skipped then: nothing gets added to the trust store)
 //! - `CMSC_OPTIONS_VALID`: `1` when `CmscCheckOptions` accepted the page
 //! - `CMSC_BROWSED`: the folder picked with `CmscBrowse` (empty when the picker was cancelled)
 
@@ -97,6 +101,21 @@ pub extern "system" fn CmscPrepare(handle: u32) -> u32 {
     let Some(session) = Session::open(handle) else {
         return ERROR_SUCCESS;
     };
+
+    // The certificate that the user is asked to trust. The installed files carry the same
+    // signature as this copy of the DLL, which is the one file at hand before anything is installed.
+    match crate::popup::module_file().and_then(|file| setup::signer_info(&file)) {
+        Some(signer) => {
+            session.set_property("CMSC_SIGNER", &signer.subject);
+            session.set_property("CMSC_THUMBPRINT", &signer.thumbprint);
+            session.set_property("CMSC_NEEDTRUST", if signer.self_signed { "1" } else { "" });
+        }
+        None => {
+            session.set_property("CMSC_SIGNER", "(this build is not signed, so Windows will refuse it)");
+            session.set_property("CMSC_THUMBPRINT", "none");
+            session.set_property("CMSC_NEEDTRUST", "1");
+        }
+    }
 
     // The script folder: a user who has a config file keeps the folder written in there
     let existing = Config::path().and_then(|path| std::fs::read(path).ok());

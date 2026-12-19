@@ -123,11 +123,16 @@ fn write_request_file(request: &Request) -> std::io::Result<PathBuf> {
 /// The folder of the module containing this code (the DLL when loaded as a DLL, the exe when
 /// linked into an exe).
 pub(crate) fn module_dir() -> Option<PathBuf> {
+    module_file()?.parent().map(Path::to_path_buf)
+}
+
+/// The file of the module containing this code.
+pub(crate) fn module_file() -> Option<PathBuf> {
     unsafe {
         let mut module = HMODULE::default();
         GetModuleHandleExW(
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            PCWSTR(module_dir as *const () as *const u16),
+            PCWSTR(module_file as *const () as *const u16),
             &mut module,
         )
         .ok()?;
@@ -136,7 +141,7 @@ pub(crate) fn module_dir() -> Option<PathBuf> {
         if length == 0 || length >= buffer.len() {
             return None;
         }
-        PathBuf::from(String::from_utf16_lossy(&buffer[..length])).parent().map(Path::to_path_buf)
+        Some(PathBuf::from(String::from_utf16_lossy(&buffer[..length])))
     }
 }
 

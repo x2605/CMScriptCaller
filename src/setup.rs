@@ -46,7 +46,8 @@ use windows::Win32::Security::{
 };
 use windows::Win32::Security::Cryptography::{
     CertAddCertificateContextToStore, CertCloseStore, CertCompareCertificateName, CertDeleteCertificateFromStore,
-    CertFindCertificateInStore, CertFreeCertificateContext, CertGetCertificateContextProperty, CertOpenStore,
+    CertFindCertificateInStore, CertFreeCertificateContext, CertGetCertificateContextProperty, CertGetNameStringW,
+    CertOpenStore, CERT_NAME_RDN_TYPE, CERT_X500_NAME_STR,
     CryptMsgClose, CryptMsgGetParam, CryptQueryObject, CERT_CONTEXT, CERT_FIND_SHA1_HASH, CERT_FIND_SUBJECT_CERT,
     CERT_OPEN_STORE_FLAGS, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED, CERT_QUERY_ENCODING_TYPE,
     CERT_QUERY_FORMAT_FLAG_BINARY, CERT_QUERY_OBJECT_FILE, CERT_SHA1_HASH_PROP_ID, CERT_STORE_ADD_USE_EXISTING,
@@ -99,6 +100,12 @@ const EXAMPLES_VALUE: &str = "Examples";
 /// users other than the one who ran the installer.
 const ACTIVE_SETUP_KEY: &str =
     "SOFTWARE\\Microsoft\\Active Setup\\Installed Components\\{0024ECF2-BCB3-4FA5-9307-AAF3967D2538}";
+
+/// The Start menu group of the publisher, relative to the all-users Start menu, and the
+/// shortcuts in it that belong to this program (the names given in `installer/Package.wxs`).
+/// Anything else in the group means that another program of the same publisher is installed.
+const MENU_GROUP: &str = "Microsoft\\Windows\\Start Menu\\Programs\\x2605";
+const OWN_SHORTCUTS: [&str; 2] = ["CMScriptCaller Settings.lnk", "Uninstall CMScriptCaller.lnk"];
 
 /// How long `--machine-uninstall` waits for the COM surrogate to let go of the DLL.
 const UNLOCK_TIMEOUT: Duration = Duration::from_secs(20);
@@ -476,7 +483,16 @@ fn machine_uninstall(install_dir: &Path) {
 
     delete_key(ACTIVE_SETUP_KEY);
 
+    // The certificate goes only when this program added it, and when no other program of the
+    // same publisher is installed: such a program is signed with the same certificate.
+    let others = std::env::var_os("ProgramData")
+        .map(|data| other_programs_in(&Path::new(&data).join(MENU_GROUP)))
+        .unwrap_or_default();
     match read_string(MACHINE_KEY, TRUSTED_SIGNER_VALUE) {
+        Some(thumbprint) if !others.is_empty() => say(&format!(
+            "kept the signer certificate {thumbprint}: the publisher's Start menu group still holds {}",
+            others.join(", ")
+        )),
         Some(thumbprint) => match untrust_signer(&thumbprint) {
             Ok(()) => say(&format!("removed the signer certificate {thumbprint} from the trust store")),
             Err(message) => say(&format!("could not remove the signer certificate {thumbprint}: {message}")),
@@ -494,6 +510,22 @@ fn machine_uninstall(install_dir: &Path) {
     if !wait_until_unlocked(&dll, UNLOCK_TIMEOUT) {
         say(&format!("{} is still in use; the installer may ask for a restart", dll.display()));
     }
+}
+
+/// What the publisher's Start menu group holds besides the shortcuts of this program.
+fn other_programs_in(menu_group: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(menu_group) else {
+        return Vec::new();
+    };
+    let mut others: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        // desktop.ini only describes the folder itself
+        .filter(|name| !name.eq_ignore_ascii_case("desktop.ini"))
+        .filter(|name| !OWN_SHORTCUTS.iter().any(|own| name.eq_ignore_ascii_case(own)))
+        .collect();
+    others.sort();
+    others
 }
 
 /// The 4-part version for Active Setup: the program version, then the day of installation.
@@ -844,6 +876,23 @@ impl Signer {
         Ok(context as *const CERT_CONTEXT)
     }
 
+    /// The subject of the certificate, like `CN=Name, C=KR`.
+    fn subject(&self) -> String {
+        let format = CERT_X500_NAME_STR.0;
+        let mut buffer = [0u16; 512];
+        let length = unsafe {
+            CertGetNameStringW(
+                self.context,
+                CERT_NAME_RDN_TYPE,
+                0,
+                Some(&format as *const u32 as *const c_void),
+                Some(&mut buffer),
+            )
+        } as usize;
+        // The length counts the terminator
+        String::from_utf16_lossy(&buffer[..length.saturating_sub(1)])
+    }
+
     /// Whether the certificate was issued by itself, that is, not by a certificate authority.
     fn is_self_signed(&self) -> bool {
         unsafe {
@@ -931,6 +980,26 @@ impl TrustStore {
         }
         true
     }
+}
+
+/// The signer of a file, as the installer shows it to the user before it is trusted.
+pub(crate) struct SignerInfo {
+    pub subject: String,
+    /// SHA-1, upper-case hex
+    pub thumbprint: String,
+    /// Not issued by a certificate authority, so Windows trusts it only once it is added to the
+    /// trust store
+    pub self_signed: bool,
+}
+
+/// `None` when the file is not signed.
+pub(crate) fn signer_info(file: &Path) -> Option<SignerInfo> {
+    let signer = Signer::of(file).ok()?;
+    Some(SignerInfo {
+        subject: signer.subject(),
+        thumbprint: hex(&signer.thumbprint().ok()?).to_uppercase(),
+        self_signed: signer.is_self_signed(),
+    })
 }
 
 /// Makes Windows accept the package: a self-signed signer certificate is added to the machine's
@@ -1284,6 +1353,22 @@ mod tests {
     }
 
     #[test]
+    fn other_programs_are_what_is_not_ours() {
+        let group = std::env::temp_dir().join(format!("cmsc_group_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&group);
+        assert!(other_programs_in(&group).is_empty(), "a missing group holds nothing");
+        std::fs::create_dir_all(&group).unwrap();
+        for name in ["cmscriptcaller settings.lnk", "Uninstall CMScriptCaller.lnk", "desktop.ini"] {
+            std::fs::write(group.join(name), b"").unwrap();
+        }
+        assert!(other_programs_in(&group).is_empty());
+        std::fs::write(group.join("Other Tool.lnk"), b"").unwrap();
+        std::fs::create_dir_all(group.join("Suite")).unwrap();
+        assert_eq!(other_programs_in(&group), ["Other Tool.lnk", "Suite"]);
+        let _ = std::fs::remove_dir_all(&group);
+    }
+
+    #[test]
     fn copy_tree_copies_nested_folders() {
         let base = std::env::temp_dir().join(format!("cmsc_copy_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
@@ -1312,6 +1397,8 @@ mod tests {
             return;
         };
         let signer = Signer::of(Path::new(&file)).unwrap();
+        assert!(signer.subject().contains('='), "{}", signer.subject());
+        println!("subject: {}", signer.subject());
         let thumbprint = hex(&signer.thumbprint().unwrap());
         println!("signer {thumbprint} self_signed={}", signer.is_self_signed());
         if let Ok(expected) = std::env::var("CMSC_TEST_SIGNED_THUMBPRINT") {
