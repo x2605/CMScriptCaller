@@ -61,9 +61,12 @@ installer is tried by hand.
    ```powershell
    git switch rc                 # the very first time: git switch --orphan rc
    git restore --source=dev --staged --worktree .
-   git commit -m "CMScriptCaller 1.2.3"
+   git commit -m "CMScriptCaller 1.2.3" -m "Source: dev@$(git rev-parse --short dev)"
    git diff dev rc               # must print nothing
    ```
+
+   `rc` and `dev` share no history, so the `Source:` line is what records which `dev` commit a
+   release was made from.
 
    Because `rc` now has the same files as the `dev` commit that was built in step 2, the
    installer from step 2 is the release build. There is nothing to rebuild.
