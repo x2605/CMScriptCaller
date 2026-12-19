@@ -21,8 +21,11 @@
     <SummaryInformation Description="Run your own scripts from the Windows 11 Explorer context menu" />
     <MediaTemplate EmbedCab="yes" />
 
-    <!-- An upgrade removes the old version completely first (its uninstall actions run), then installs the new one -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of CMScriptCaller is already installed." />
+    <!-- An upgrade removes the old version completely first (its uninstall actions run), then installs the new one.
+         A rebuilt installer of the same version replaces the installed one too, instead of installing next to it. -->
+    <MajorUpgrade
+      AllowSameVersionUpgrades="yes"
+      DowngradeErrorMessage="A newer version of CMScriptCaller is already installed." />
 
     <!-- The Windows 11 context menu and the package manifest both need build 22000 or later.
          (The version properties of Windows Installer itself report the same value on Windows 10 and 11.) -->

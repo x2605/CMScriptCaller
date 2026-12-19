@@ -25,7 +25,7 @@ use std::ffi::c_void;
 use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -36,8 +36,8 @@ use windows::Management::Deployment::{
     AddPackageOptions, DeploymentProgress, DeploymentResult, PackageManager, RemovalOptions,
 };
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_INSTALL_PACKAGE_DOWNGRADE, ERROR_PACKAGE_ALREADY_EXISTS, ERROR_SUCCESS,
-    HANDLE, WIN32_ERROR,
+    CloseHandle, ERROR_BAD_LENGTH, ERROR_FILE_NOT_FOUND, ERROR_INSTALL_PACKAGE_DOWNGRADE, ERROR_PACKAGES_IN_USE,
+    ERROR_PACKAGE_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE, WIN32_ERROR,
 };
 use windows::Win32::Security::{
     GetTokenInformation, IsWellKnownSid, TokenUser, WinLocalSystemSid, TOKEN_QUERY, TOKEN_USER,
@@ -59,7 +59,14 @@ use windows::Win32::System::Registry::{
     KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, Process32FirstW, Process32NextW, MODULEENTRY32W,
+    PROCESSENTRY32W, TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE,
+};
 use windows_future::IAsyncOperationWithProgress;
 
 use crate::config::Config;
@@ -201,9 +208,15 @@ fn register_package(install_dir: &Path) -> Outcome<()> {
                 .iter()
                 .any(|package| is_current(package, &install_dir)))
         };
+        let extension = install_dir.join(DLL_FILE);
         if registered_here(&manager)? {
             say("already registered");
+            end_surrogates(Some(&extension));
             return Ok(());
+        }
+        if !own_packages(&manager, Scope::CurrentUser)?.is_empty() {
+            // Windows refuses to replace a package while one of its processes is running
+            end_surrogates(None);
         }
 
         // First attempt: on top of whatever is registered. This is the normal path, both for a
@@ -212,6 +225,7 @@ fn register_package(install_dir: &Path) -> Outcome<()> {
         match add_package(&manager, &msix, &install_dir) {
             Ok(()) if registered_here(&manager)? => {
                 say(&format!("registered for the current user, external location {}", install_dir.display()));
+                end_surrogates(Some(&extension));
                 return Ok(());
             }
             // Accepted without taking effect: the same package was registered already, pointing
@@ -231,8 +245,10 @@ fn register_package(install_dir: &Path) -> Outcome<()> {
                 .context("cannot start the removal")?;
             finish(removal, "removing the previous registration").map_err(|failure| failure.message)?;
         }
+        end_surrogates(None);
         add_package(&manager, &msix, &install_dir).map_err(|failure| failure.message)?;
         say(&format!("registered for the current user, external location {}", install_dir.display()));
+        end_surrogates(Some(&extension));
         Ok(())
     })
 }
@@ -245,6 +261,8 @@ fn add_package(manager: &PackageManager, msix: &Path, install_dir: &Path) -> std
             .context("cannot set the external location")?;
         // Lets an older build replace a newer one (reinstalling a previous release)
         options.SetForceUpdateFromAnyVersion(true).context("cannot set the registration options")?;
+        // Lets Windows close what still runs from the package that is being replaced
+        options.SetForceTargetAppShutdown(true).context("cannot set the registration options")?;
         manager
             .AddPackageByUriAsync(&uri_of(msix)?, &options)
             .context("cannot start the registration")
@@ -265,6 +283,7 @@ fn unregister() -> Outcome<()> {
             finish(removal, "removing the package").map_err(|failure| failure.message)?;
             say(&format!("removed for the current user: {full_name}"));
         }
+        end_surrogates(None);
         Ok(())
     })
 }
@@ -363,10 +382,22 @@ fn machine_install(install_dir: &Path) -> Outcome<()> {
 /// Undoes `machine_install` and removes the package for every user. Never fails: an uninstall
 /// that stops halfway would leave the machine in a worse state than one that carries on.
 fn machine_uninstall(install_dir: &Path) {
-    let removed = in_mta(|| {
+    let registered_from = install_dir.to_path_buf();
+    let removed = in_mta(move || {
         let manager = PackageManager::new().context("cannot reach the package manager")?;
         for package in own_packages(&manager, Scope::AllUsers)? {
             let full_name = full_name_of(&package)?;
+            // Only what was registered from this installation. A registration that points at
+            // another folder (a developer's own build, say) is not ours to remove. When the
+            // location cannot be read, assume it is ours: an uninstall should not leave a
+            // registration behind that points at deleted files.
+            let ours = package
+                .EffectiveExternalPath()
+                .map_or(true, |location| same_path(Path::new(&location.to_string()), &registered_from));
+            if !ours {
+                say(&format!("left alone, registered from another folder: {full_name}"));
+                continue;
+            }
             let removal = manager
                 .RemovePackageWithOptionsAsync(&HSTRING::from(&full_name), RemovalOptions::RemoveForAllUsers)
                 .context("cannot start the removal")?;
@@ -392,8 +423,9 @@ fn machine_uninstall(install_dir: &Path) {
     // Only goes away when nothing else of the same vendor is left under it
     delete_key(MACHINE_KEY_PARENT);
 
-    // The surrogate process keeps the DLL loaded for a few seconds after its last use. Waiting
-    // here lets the installer delete the file instead of scheduling it for the next restart.
+    // A surrogate process still has the DLL loaded. Ending it lets the installer delete the file
+    // instead of scheduling it for the next restart.
+    end_surrogates(None);
     let dll = install_dir.join(DLL_FILE);
     if !wait_until_unlocked(&dll, UNLOCK_TIMEOUT) {
         say(&format!("{} is still in use; the installer may ask for a restart", dll.display()));
@@ -439,6 +471,102 @@ fn wait_until_unlocked(file: &Path, timeout: Duration) -> bool {
             Err(_) => std::thread::sleep(Duration::from_millis(250)),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// surrogate processes
+// ---------------------------------------------------------------------------
+
+/// Ends the COM surrogate processes (`dllhost.exe`) that have the shell extension loaded, except
+/// those that loaded it from `keep`. Returns how many were ended.
+///
+/// Explorer starts a surrogate on demand and can keep it alive for a long time. A surrogate left
+/// over from an earlier registration does harm in two ways (both observed):
+/// - while it runs, Windows refuses to replace the package it belongs to ("the following apps
+///   need to be closed")
+/// - once its package is gone, it blocks the surrogate of the new registration from starting, so
+///   the menu entry never shows up although the package is registered correctly
+///
+/// Ending one is safe: it holds no state, and Explorer starts a new one the next time the menu opens.
+/// Processes of other users can only be ended with administrator rights; those that cannot be
+/// opened are skipped.
+fn end_surrogates(keep: Option<&Path>) -> usize {
+    let mut ended = 0;
+    unsafe {
+        let Ok(processes) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return 0;
+        };
+        let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(processes, &mut entry).is_ok();
+        while more {
+            if wide_text(&entry.szExeFile).eq_ignore_ascii_case("dllhost.exe") {
+                if let Some(loaded_from) = module_path(entry.th32ProcessID, DLL_FILE) {
+                    let kept = keep.is_some_and(|keep| same_path(&loaded_from, keep));
+                    if !kept && end_process(entry.th32ProcessID) {
+                        say(&format!("ended the surrogate process {} ({})", entry.th32ProcessID, loaded_from.display()));
+                        ended += 1;
+                    }
+                }
+            }
+            more = Process32NextW(processes, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(processes);
+    }
+    ended
+}
+
+/// The full path of the module named `name` in process `process_id`, if it has such a module
+/// loaded (and the process can be inspected).
+fn module_path(process_id: u32, name: &str) -> Option<PathBuf> {
+    unsafe {
+        // Taking this snapshot fails with ERROR_BAD_LENGTH while the process is loading or
+        // unloading a module; the documented remedy is to try again
+        let mut attempts = 0;
+        let modules = loop {
+            match CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, process_id) {
+                Ok(snapshot) => break snapshot,
+                Err(error) if error.code() == ERROR_BAD_LENGTH.to_hresult() && attempts < 10 => {
+                    attempts += 1;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) => return None,
+            }
+        };
+        let mut entry = MODULEENTRY32W { dwSize: std::mem::size_of::<MODULEENTRY32W>() as u32, ..Default::default() };
+        let mut found = None;
+        let mut more = Module32FirstW(modules, &mut entry).is_ok();
+        while more {
+            if wide_text(&entry.szModule).eq_ignore_ascii_case(name) {
+                found = Some(PathBuf::from(wide_text(&entry.szExePath)));
+                break;
+            }
+            more = Module32NextW(modules, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(modules);
+        found
+    }
+}
+
+/// Ends a process and waits (briefly) until it is really gone, so that the files it had loaded
+/// are free again. Returns false when the process could not be ended.
+fn end_process(process_id: u32) -> bool {
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, process_id) else {
+            return false;
+        };
+        let ended = TerminateProcess(process, 0).is_ok();
+        if ended {
+            WaitForSingleObject(process, 5000);
+        }
+        let _ = CloseHandle(process);
+        ended
+    }
+}
+
+/// A NUL-terminated UTF-16 buffer as text.
+fn wide_text(buffer: &[u16]) -> String {
+    let length = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+    String::from_utf16_lossy(&buffer[..length])
 }
 
 // ---------------------------------------------------------------------------
@@ -505,11 +633,11 @@ fn is_current(package: &Package, install_dir: &Path) -> bool {
     let same_version = (version.Major, version.Minor, version.Build, version.Revision) == (major, minor, patch, 0);
     let same_location = package
         .EffectiveExternalPath()
-        .is_ok_and(|location| same_folder(Path::new(&location.to_string()), install_dir));
+        .is_ok_and(|location| same_path(Path::new(&location.to_string()), install_dir));
     same_version && same_location
 }
 
-fn same_folder(a: &Path, b: &Path) -> bool {
+fn same_path(a: &Path, b: &Path) -> bool {
     let key = |path: &Path| path.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
     key(a) == key(b)
 }
@@ -527,10 +655,14 @@ impl Failure {
     }
 
     /// Whether the registration was refused because of the package that is registered already:
-    /// the same version with other content, or a newer version. Removing that one first helps
-    /// here, and only here.
+    /// the same version with other content, a newer version, or one that is still running.
+    /// Removing that one first helps here, and only here.
     fn is_conflict(&self) -> bool {
-        let conflicts = [ERROR_PACKAGE_ALREADY_EXISTS.to_hresult(), ERROR_INSTALL_PACKAGE_DOWNGRADE.to_hresult()];
+        let conflicts = [
+            ERROR_PACKAGE_ALREADY_EXISTS.to_hresult(),
+            ERROR_INSTALL_PACKAGE_DOWNGRADE.to_hresult(),
+            ERROR_PACKAGES_IN_USE.to_hresult(),
+        ];
         // Windows often reports only a generic code and names the real one in the explanation
         // ("error 0x800B0100: ..."), so the text is searched as well.
         let message = self.message.to_uppercase();
@@ -948,6 +1080,8 @@ mod tests {
         // "already installed, reinstallation blocked" / "a higher version is already installed"
         assert!(failure(&[0x80073CF9, 0x80073CFB]).is_conflict());
         assert!(failure(&[0x80073D06]).is_conflict());
+        // "the following apps need to be closed"
+        assert!(failure(&[0x80073D02]).is_conflict());
         // not signed / signer not trusted: removing the old registration would not help
         assert!(!failure(&[0x800B0100]).is_conflict());
         assert!(!failure(&[0x80073CF3, 0x800B0109]).is_conflict());
@@ -961,14 +1095,41 @@ mod tests {
     }
 
     #[test]
+    fn module_path_finds_a_loaded_module_by_name() {
+        let own = std::process::id();
+        let kernel = module_path(own, "KERNEL32.DLL").unwrap();
+        assert!(kernel.to_string_lossy().to_lowercase().ends_with("\\kernel32.dll"));
+        assert_eq!(module_path(own, "no_such_module.dll"), None);
+        // This test binary is not a surrogate, and no process id 0 can be inspected
+        assert_eq!(module_path(0, DLL_FILE).filter(|_| false), None);
+    }
+
+    /// Ends real surrogate processes, so it runs only on request: set `CMSC_TEST_END_SURROGATES`
+    /// to `all`, or to the path of a DLL whose surrogates are to be kept.
+    #[test]
+    fn end_surrogates_on_request() {
+        let Ok(request) = std::env::var("CMSC_TEST_END_SURROGATES") else {
+            return;
+        };
+        let keep = (request != "all").then(|| PathBuf::from(&request));
+        println!("ended {} surrogate(s)", end_surrogates(keep.as_deref()));
+    }
+
+    #[test]
+    fn wide_text_stops_at_the_terminator() {
+        assert_eq!(wide_text(&[b'a' as u16, b'b' as u16, 0, b'c' as u16]), "ab");
+        assert_eq!(wide_text(&[b'a' as u16]), "a");
+    }
+
+    #[test]
     fn tests_do_not_run_as_the_system_account() {
         assert!(!is_local_system());
     }
 
     #[test]
-    fn same_folder_ignores_case_and_trailing_separator() {
-        assert!(same_folder(Path::new("C:\\Program Files\\App\\"), Path::new("c:\\program files\\app")));
-        assert!(!same_folder(Path::new("C:\\Program Files\\App"), Path::new("C:\\Program Files\\App2")));
+    fn same_path_ignores_case_and_trailing_separator() {
+        assert!(same_path(Path::new("C:\\Program Files\\App\\"), Path::new("c:\\program files\\app")));
+        assert!(!same_path(Path::new("C:\\Program Files\\App"), Path::new("C:\\Program Files\\App2")));
     }
 
     #[test]
