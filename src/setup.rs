@@ -10,8 +10,10 @@
 //! |-----------------------|----------------------------|----------------------------------------------------|
 //! | `--machine-install`   | administrator (installer)  | trusts the package signer, arranges for the other  |
 //! |                       |                            | users to get registered at their next sign-in      |
+//! |                       |                            | (`--examples <1 or 0>`: whether they get examples) |
 //! | `--register`          | each user                  | registers the package for that user and creates    |
 //! |                       |                            | the user's config and example scripts              |
+//! |                       |                            | (`--script-folder <path>`, `--examples <1 or 0>`)  |
 //! | `--unregister`        | each user                  | removes the package for that user                  |
 //! | `--machine-uninstall` | administrator (installer)  | removes the package for all users and undoes       |
 //! |                       |                            | `--machine-install`                                |
@@ -21,7 +23,7 @@
 //! MSI log. The per-user commands also append to `%APPDATA%\CMScriptCaller\setup.log`, because
 //! they run unattended at sign-in for users other than the one who installed.
 
-use std::ffi::c_void;
+use std::ffi::{c_void, OsString};
 use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
@@ -87,6 +89,10 @@ const MACHINE_KEY_PARENT: &str = "SOFTWARE\\x2605";
 /// store. Present only when it was added by us, so that `--machine-uninstall` removes exactly
 /// what was added and never a certificate that had been trusted before.
 const TRUSTED_SIGNER_VALUE: &str = "TrustedSigner";
+/// Where the program is installed. The installer reads it to offer the same folder on an upgrade.
+const INSTALL_DIR_VALUE: &str = "InstallDir";
+/// `"1"` or `"0"`: whether a user who has no settings yet gets the example scripts.
+const EXAMPLES_VALUE: &str = "Examples";
 
 /// Active Setup: Windows runs `StubPath` once per user at sign-in, whenever the `Version` here is
 /// higher than the one it remembered for that user. This is what registers the package for the
@@ -110,9 +116,54 @@ impl<T, E: std::fmt::Display> Context<T> for std::result::Result<T, E> {
     }
 }
 
+/// What the installer's options page chose, passed along as options of a setup command.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Options {
+    /// The script folder for a user who has no config file yet. `None` = the default folder.
+    script_folder: Option<PathBuf>,
+    /// Whether users without settings get the example scripts. `None` = as the machine was set up.
+    examples: Option<bool>,
+}
+
+impl Options {
+    /// Reads `--script-folder <path>` and `--examples <1 or 0>`. An empty value is the same as
+    /// leaving the option out; anything unknown is ignored.
+    fn parse(arguments: &[OsString]) -> Self {
+        let mut options = Self::default();
+        let mut rest = arguments.iter();
+        while let Some(name) = rest.next() {
+            match name.to_str() {
+                Some("--script-folder") => {
+                    options.script_folder = rest.next().filter(|value| !value.is_empty()).map(PathBuf::from);
+                }
+                Some("--examples") => {
+                    options.examples = rest.next().map(|value| !value.is_empty() && value != "0");
+                }
+                _ => {}
+            }
+        }
+        options
+    }
+}
+
+/// Whether a user who has no settings yet gets the example scripts, as chosen when the program
+/// was installed. Yes, unless it was turned off.
+pub(crate) fn machine_wants_examples() -> bool {
+    read_string(MACHINE_KEY, EXAMPLES_VALUE).as_deref() != Some("0")
+}
+
+/// Sets up the config file and the script folder of a user who has neither: the user opened the
+/// menu without ever having run `--register` with options (someone else installed the program).
+/// Does nothing when the config file exists.
+pub(crate) fn first_run(install_dir: &Path) {
+    log_to_user_file();
+    ensure_user_data(install_dir, &Options::default());
+}
+
 /// Runs the setup command `command`. Returns the process exit code, or `None` when `command` is
 /// not a setup command.
-pub fn run(command: &str) -> Option<i32> {
+pub fn run(command: &str, arguments: &[OsString]) -> Option<i32> {
+    let options = Options::parse(arguments);
     let Some(install_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf))
     else {
         say("cannot find the folder of this executable");
@@ -122,7 +173,7 @@ pub fn run(command: &str) -> Option<i32> {
     let outcome = match command {
         "--register" => {
             log_to_user_file();
-            register(&install_dir)
+            register(&install_dir, &options)
         }
         "--unregister" => {
             log_to_user_file();
@@ -132,7 +183,7 @@ pub fn run(command: &str) -> Option<i32> {
             log_to_user_file();
             edit_config(&install_dir)
         }
-        "--machine-install" => machine_install(&install_dir),
+        "--machine-install" => machine_install(&install_dir, &options),
         "--machine-uninstall" => {
             machine_uninstall(&install_dir);
             Ok(())
@@ -155,7 +206,7 @@ pub fn run(command: &str) -> Option<i32> {
 /// Registers the package for the current user, with `install_dir` as its external location, and
 /// makes sure the user has a config file. Does nothing when that is already the case, so it is
 /// safe (and cheap) to run again.
-fn register(install_dir: &Path) -> Outcome<()> {
+fn register(install_dir: &Path, options: &Options) -> Outcome<()> {
     if is_local_system() {
         // An unattended deployment runs the installer as the system account, which is nobody's
         // desktop session. The real users are registered when they sign in.
@@ -164,7 +215,7 @@ fn register(install_dir: &Path) -> Outcome<()> {
     }
     let registered = register_package(install_dir);
     // The config and the examples do not depend on the registration having worked
-    ensure_user_data(install_dir);
+    ensure_user_data(install_dir, options);
     registered
 }
 
@@ -297,7 +348,7 @@ fn edit_config(install_dir: &Path) -> Outcome<()> {
         // Not fatal here: the config can be edited regardless
         say(&format!("could not make sure the package is registered: {message}"));
     }
-    ensure_user_data(install_dir);
+    ensure_user_data(install_dir, &Options::default());
 
     let path = Config::path().ok_or("%APPDATA% is not set")?;
     // Creates the file when ensure_user_data could not (it only acts on a first run)
@@ -317,33 +368,42 @@ fn edit_config(install_dir: &Path) -> Outcome<()> {
     }
 }
 
-/// On a user's first run, creates the config file and puts the example scripts into the default
-/// script folder, so that the menu shows something right after installing.
+/// On a user's first run, creates the config file and the script folder, and puts the example
+/// scripts into it (unless they were turned off), so that the menu shows something right away.
 ///
-/// "First run" means that there is no config file yet. An existing config, and an existing script
-/// folder, are never touched.
-fn ensure_user_data(install_dir: &Path) {
+/// "First run" means that there is no config file yet. An existing config is never touched, and
+/// neither is an `examples` folder that the script folder already has.
+fn ensure_user_data(install_dir: &Path, options: &Options) {
     let Some(config_path) = Config::path() else {
         return;
     };
+    ensure_user_data_at(&config_path, install_dir, options);
+}
+
+fn ensure_user_data_at(config_path: &Path, install_dir: &Path, options: &Options) {
     if config_path.exists() {
         return;
     }
-    let config = Config::default();
-    if !config.script_folder.exists() {
-        let examples = install_dir.join(EXAMPLES_FOLDER);
-        let copied = if examples.is_dir() {
-            copy_tree(&examples, &config.script_folder.join(EXAMPLES_FOLDER))
-        } else {
-            std::fs::create_dir_all(&config.script_folder)
-        };
-        match copied {
-            Ok(()) => say(&format!("created the script folder {}", config.script_folder.display())),
-            Err(error) => say(&format!("could not fill {}: {error}", config.script_folder.display())),
+    let mut config = Config::default();
+    if let Some(folder) = &options.script_folder {
+        config.script_folder = folder.clone();
+    }
+    let folder = &config.script_folder;
+    match std::fs::create_dir_all(folder) {
+        Ok(()) => {
+            let (from, to) = (install_dir.join(EXAMPLES_FOLDER), folder.join(EXAMPLES_FOLDER));
+            if options.examples.unwrap_or_else(machine_wants_examples) && from.is_dir() && !to.exists() {
+                match copy_tree(&from, &to) {
+                    Ok(()) => say(&format!("put the example scripts into {}", to.display())),
+                    Err(error) => say(&format!("could not copy the example scripts to {}: {error}", to.display())),
+                }
+            }
         }
+        // The config is written all the same: the user can see and correct the folder in there
+        Err(error) => say(&format!("could not create the script folder {}: {error}", folder.display())),
     }
     // Written last: if anything above was cut short, the next run starts over
-    config.write_default(&config_path);
+    config.write_default(config_path);
     say(&format!("created {}", config_path.display()));
 }
 
@@ -365,8 +425,12 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 // machine-wide commands (need administrator rights)
 // ---------------------------------------------------------------------------
 
-fn machine_install(install_dir: &Path) -> Outcome<()> {
+fn machine_install(install_dir: &Path, options: &Options) -> Outcome<()> {
     trust_signer(&install_dir.join(MSIX_FILE))?;
+
+    write_string(MACHINE_KEY, INSTALL_DIR_VALUE, &install_dir.to_string_lossy())?;
+    let examples = options.examples.unwrap_or_else(machine_wants_examples);
+    write_string(MACHINE_KEY, EXAMPLES_VALUE, if examples { "1" } else { "0" })?;
 
     // Registered for the other users at their next sign-in (see ACTIVE_SETUP_KEY)
     let stub = format!("\"{}\" --register", install_dir.join(HOST_FILE).display());
@@ -1162,6 +1226,61 @@ mod tests {
         drop(handle);
         assert!(wait_until_unlocked(&file, Duration::ZERO));
         let _ = std::fs::remove_file(&file);
+    }
+
+    fn arguments(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn options_are_read_from_the_arguments() {
+        assert_eq!(Options::parse(&[]), Options::default());
+        assert_eq!(
+            Options::parse(&arguments(&["--script-folder", "D:\\My Scripts", "--examples", "1"])),
+            Options { script_folder: Some(PathBuf::from("D:\\My Scripts")), examples: Some(true) }
+        );
+        // What the installer passes when the field is empty and the box is not checked
+        assert_eq!(
+            Options::parse(&arguments(&["--script-folder", "", "--examples", ""])),
+            Options { script_folder: None, examples: Some(false) }
+        );
+        assert_eq!(Options::parse(&arguments(&["--examples", "0", "--unknown"])).examples, Some(false));
+    }
+
+    #[test]
+    fn first_run_data_follows_the_options() {
+        let root = std::env::temp_dir().join(format!("cmsc_data_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let install = root.join("install");
+        std::fs::create_dir_all(install.join(EXAMPLES_FOLDER).join("sub")).unwrap();
+        std::fs::write(install.join(EXAMPLES_FOLDER).join("sub").join("x.ps1"), b"x").unwrap();
+        let read = |config: &Path| Config::parse(&std::fs::read(config).unwrap()).script_folder;
+
+        // A chosen folder that already holds scripts: they stay, the examples are added
+        let (config, chosen) = (root.join("a").join("config.json"), root.join("my scripts"));
+        std::fs::create_dir_all(&chosen).unwrap();
+        std::fs::write(chosen.join("own.ps1"), b"own").unwrap();
+        let options = Options { script_folder: Some(chosen.clone()), examples: Some(true) };
+        ensure_user_data_at(&config, &install, &options);
+        assert_eq!(read(&config), chosen);
+        assert_eq!(std::fs::read(chosen.join("own.ps1")).unwrap(), b"own");
+        assert!(chosen.join(EXAMPLES_FOLDER).join("sub").join("x.ps1").is_file());
+
+        // Examples turned off: the folder is created empty
+        let (config, chosen) = (root.join("b").join("config.json"), root.join("empty"));
+        let options = Options { script_folder: Some(chosen.clone()), examples: Some(false) };
+        ensure_user_data_at(&config, &install, &options);
+        assert_eq!(read(&config), chosen);
+        assert_eq!(std::fs::read_dir(&chosen).unwrap().count(), 0);
+
+        // An existing config: nothing happens, whatever the options say
+        std::fs::write(&config, br#"{"scriptFolder":"D:\\Kept"}"#).unwrap();
+        let options = Options { script_folder: Some(root.join("other")), examples: Some(true) };
+        ensure_user_data_at(&config, &install, &options);
+        assert_eq!(read(&config), PathBuf::from("D:\\Kept"));
+        assert!(!root.join("other").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

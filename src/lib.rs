@@ -23,6 +23,7 @@
 pub mod config;
 pub mod exec;
 pub mod popup;
+pub mod installer;
 pub mod setup;
 
 use std::cell::{Cell, RefCell};

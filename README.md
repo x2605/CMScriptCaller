@@ -20,21 +20,37 @@ Download `CMScriptCaller-<version>-x64.msi` from the
 [Releases](https://github.com/x2605/CMScriptCaller/releases) page and run it. Windows asks for
 administrator approval once.
 
+The installer asks three things:
+
+- **Where to install.** `C:\Program Files\CMScriptCaller` unless you change it.
+- **Your script folder.** If you already keep your scripts somewhere, enter that folder. Left
+  empty, you get a new folder, `%APPDATA%\CMScriptCaller\scripts`. If you have used
+  CMScriptCaller before, your existing settings are kept and this cannot be changed here.
+- **Whether to add the example scripts.** They go into an `examples` folder inside the script
+  folder.
+
 What the installer does:
 
-- Puts the program into `C:\Program Files\CMScriptCaller`, for all users of the computer.
+- Puts the program into the chosen folder, for all users of the computer.
 - Adds the publisher's certificate to the computer's **Trusted People** certificate store.
   Windows only accepts a context menu extension of this kind from a signer it trusts. A
   certificate in that store is trusted for what it signed itself and cannot vouch for anything
   else. The uninstaller removes it again.
 - Registers the menu entry for you right away, and for every other user of the computer the next
   time they sign in.
-- Creates your configuration file and a script folder with a few example scripts.
+- Creates your configuration file and your script folder. Every other user gets theirs, with
+  the default script folder, the first time they open the menu.
 - Adds a Start menu group **x2605** with two shortcuts: **CMScriptCaller Settings** and
   **Uninstall CMScriptCaller**.
 
 Then right-click any file or folder and look for **Run script**. If the entry does not appear,
 restart Explorer or sign out and in once.
+
+For an unattended installation, the same choices are properties:
+
+```
+msiexec /i CMScriptCaller-<version>-x64.msi /qn INSTALLFOLDER="D:\Tools\CMScriptCaller" SCRIPTFOLDER="D:\Scripts" EXAMPLES=0
+```
 
 ## What a script receives
 
@@ -150,8 +166,9 @@ When there is no script at all, the **Run script** entry is hidden.
 Use **Uninstall CMScriptCaller** in the Start menu, or *Settings > Apps > Installed apps*. This
 removes the program, the menu entry for all users and the certificate.
 
-Your configuration and scripts in `%APPDATA%\CMScriptCaller` are kept. Delete that folder
-yourself if you no longer want them.
+Your configuration and scripts in `%APPDATA%\CMScriptCaller` are kept. The uninstaller opens
+that folder when it is done; delete it yourself if you no longer want it. (A script folder that
+you chose elsewhere is not touched either.)
 
 ## Troubleshooting
 

@@ -122,7 +122,7 @@ fn write_request_file(request: &Request) -> std::io::Result<PathBuf> {
 
 /// The folder of the module containing this code (the DLL when loaded as a DLL, the exe when
 /// linked into an exe).
-fn module_dir() -> Option<PathBuf> {
+pub(crate) fn module_dir() -> Option<PathBuf> {
     unsafe {
         let mut module = HMODULE::default();
         GetModuleHandleExW(

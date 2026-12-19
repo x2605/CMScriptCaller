@@ -119,12 +119,14 @@ if ($Thumbprint) {
 # 7. installer
 $wixVersion = ((wix --version) -split '\+')[0]
 if (-not $wixVersion) { throw 'wix not found. Run: dotnet tool install --global wix' }
-if (-not ((wix extension list -g) -match 'WixToolset\.Util\.wixext')) {
-    wix extension add -g "WixToolset.Util.wixext/$wixVersion"
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot add the WiX Util extension.' }
+foreach ($extension in 'WixToolset.Util.wixext', 'WixToolset.UI.wixext') {
+    if (-not ((wix extension list -g) -match [regex]::Escape($extension))) {
+        wix extension add -g "$extension/$wixVersion"
+        if ($LASTEXITCODE -ne 0) { throw "Cannot add the WiX extension $extension." }
+    }
 }
 $msi = Join-Path $dist "CMScriptCaller-$version-x64.msi"
-wix build -arch x64 -ext WixToolset.Util.wixext `
+wix build -arch x64 -ext WixToolset.Util.wixext -ext WixToolset.UI.wixext `
     -d "Version=$version" -d "AppDir=$app" `
     -b (Join-Path $root 'installer') `
     -o $msi (Join-Path $root 'installer\Package.wxs')

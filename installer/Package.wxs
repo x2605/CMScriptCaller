@@ -7,8 +7,13 @@
   The installation is per machine: the files go to Program Files and the package signer is
   trusted machine-wide, both of which need administrator rights. The context menu entry itself
   is registered per user, by cmscript_caller_host.exe (see src/setup.rs for what each command does).
+
+  Public properties, for an unattended installation (msiexec /i ... /qn NAME=value):
+    INSTALLFOLDER : where the program goes
+    SCRIPTFOLDER  : the script folder of the installing user, when that user has no settings yet
+    EXAMPLES      : 0 = users without settings get no example scripts
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package
     Name="CMScriptCaller"
     Manufacturer="x2605"
@@ -44,7 +49,21 @@
     <Icon Id="AppIcon" SourceFile="app.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/x2605/CMScriptCaller" />
-    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- An upgrade offers the folder that the program is installed in now (written by -machine-install) -->
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch
+        Id="PreviousInstallFolder"
+        Root="HKLM"
+        Key="SOFTWARE\x2605\CMScriptCaller"
+        Name="InstallDir"
+        Type="raw"
+        Bitness="always64" />
+    </Property>
+    <!-- Secure: chosen in the pages (which run as the user), used by the elevated part -->
+    <Property Id="SCRIPTFOLDER" Secure="yes" />
+    <Property Id="EXAMPLES" Secure="yes" />
+    <Property Id="CMSCSCRIPTFOLDERARG" Secure="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="CMScriptCaller">
@@ -99,7 +118,7 @@
       <Files Include="$(AppDir)\Assets\**" />
     </ComponentGroup>
 
-    <!-- Copied into each user's script folder on that user's first registration -->
+    <!-- Copied into the script folder of each user who has no settings yet (unless turned off) -->
     <ComponentGroup Id="Examples" Directory="ExamplesFolder">
       <Files Include="$(AppDir)\examples\**" />
     </ComponentGroup>
@@ -119,11 +138,11 @@
       A deferred action receives its command line through a property named like the action.
     -->
     <SetProperty Id="CmscMachineInstall" Sequence="execute" Before="CmscMachineInstall"
-      Value="&quot;[#HostExe]&quot; --machine-install" />
+      Value="&quot;[#HostExe]&quot; --machine-install --examples &quot;[EXAMPLES]&quot;" />
     <SetProperty Id="CmscMachineRollback" Sequence="execute" Before="CmscMachineRollback"
       Value="&quot;[#HostExe]&quot; --machine-uninstall" />
     <SetProperty Id="CmscUserRegister" Sequence="execute" Before="CmscUserRegister"
-      Value="&quot;[#HostExe]&quot; --register" />
+      Value="&quot;[#HostExe]&quot; --register --script-folder [CMSCSCRIPTFOLDERARG] --examples &quot;[EXAMPLES]&quot;" />
     <SetProperty Id="CmscUserUnregister" Sequence="execute" Before="CmscUserUnregister"
       Value="&quot;[#HostExe]&quot; --unregister" />
     <SetProperty Id="CmscMachineUninstall" Sequence="execute" Before="CmscMachineUninstall"
@@ -145,7 +164,80 @@
     <CustomAction Id="CmscMachineUninstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
       Execute="deferred" Impersonate="no" Return="ignore" />
 
+    <!--
+      Actions in a copy of the shell extension DLL itself (src/installer.rs): they read and set
+      installer properties, and the last one runs when the installed files are gone already.
+    -->
+    <Binary Id="CmscSetup" SourceFile="$(AppDir)\cmscript_caller.dll" />
+    <!-- Fills in the options. Runs once: before the pages, or in the execute sequence when there are none -->
+    <CustomAction Id="CmscPrepare" BinaryRef="CmscSetup" DllEntry="CmscPrepare"
+      Execute="firstSequence" Return="ignore" />
+    <CustomAction Id="CmscCheckOptions" BinaryRef="CmscSetup" DllEntry="CmscCheckOptions" Return="ignore" />
+    <!-- Opens the folder with the user's settings and scripts and says that it was kept -->
+    <CustomAction Id="CmscFarewell" BinaryRef="CmscSetup" DllEntry="CmscFarewell" Return="ignore" />
+
+    <InstallUISequence>
+      <Custom Action="CmscPrepare" After="CostFinalize" Condition="REMOVE &lt;&gt; &quot;ALL&quot;" />
+    </InstallUISequence>
+
+    <!--
+      Pages: Welcome, install folder, options, ready. That is the stock "InstallDir" set, minus
+      its license page, plus the options page. The stock set is rewired by additional events
+      with a higher order: of several NewDialog events whose condition holds, the last one wins.
+    -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
+        Order="5" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="5" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="CmscOptionsDlg" Order="5" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CmscOptionsDlg"
+        Order="5" Condition="NOT Installed" />
+
+      <Dialog Id="CmscOptionsDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no"
+          Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes"
+          Text="{\WixUI_Font_Title}Scripts" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
+          Text="Choose where your scripts are." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="FolderLabel" Type="Text" X="20" Y="60" Width="330" Height="12"
+          Text="Script &amp;folder (the menu lists the scripts of this folder):" />
+        <Control Id="Folder" Type="Edit" X="20" Y="74" Width="330" Height="18" Property="SCRIPTFOLDER" Text="{259}"
+          DisableCondition="CMSC_HASCONFIG" />
+        <Control Id="FolderNew" Type="Text" X="20" Y="97" Width="330" Height="36" NoPrefix="yes"
+          HideCondition="CMSC_HASCONFIG"
+          Text="If you already keep your scripts in a folder, enter its full path. Leave the field empty to get a new folder: [AppDataFolder]CMScriptCaller\scripts" />
+        <Control Id="FolderKept" Type="Text" X="20" Y="97" Width="330" Height="36" NoPrefix="yes"
+          Hidden="yes" ShowCondition="CMSC_HASCONFIG"
+          Text="You have used CMScriptCaller before, and its settings are kept. The folder can be changed at any time with &quot;CMScriptCaller Settings&quot; in the Start menu." />
+
+        <Control Id="Examples" Type="CheckBox" X="20" Y="145" Width="330" Height="14"
+          Property="EXAMPLES" CheckBoxValue="1" Text="Add the &amp;example scripts" />
+        <Control Id="ExamplesNote" Type="Text" X="33" Y="161" Width="317" Height="36" NoPrefix="yes"
+          Text="They go into an &quot;examples&quot; folder inside the script folder of every user of this computer who has no CMScriptCaller settings yet." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="DoAction" Value="CmscCheckOptions" Order="1" />
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="2" Condition="CMSC_OPTIONS_VALID = &quot;1&quot;" />
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+    </UI>
+
     <InstallExecuteSequence>
+      <Custom Action="CmscPrepare" After="CostFinalize" Condition="REMOVE &lt;&gt; &quot;ALL&quot;" />
+      <!-- A real uninstall (not the removal of the old version during an upgrade) that shows any window at all -->
+      <Custom Action="CmscFarewell" After="InstallFinalize"
+        Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND UILevel &gt; 2" />
       <!-- Removal (also the removal of the old version during an upgrade): while the files are still there -->
       <Custom Action="CmscUserUnregister" Before="CmscMachineUninstall" Condition="REMOVE = &quot;ALL&quot;" />
       <Custom Action="CmscMachineUninstall" Before="RemoveFiles" Condition="REMOVE = &quot;ALL&quot;" />

@@ -8,20 +8,22 @@
 //!
 //! Arguments:
 //! - `<request file>`: show the popup for that request (written by the DLL)
-//! - `--<command>`   : run a setup command (see `cmscript_caller::setup`)
+//! - `--<command> [options]`: run a setup command (see `cmscript_caller::setup`)
 //! - nothing         : exit without doing anything
 #![windows_subsystem = "windows"]
 
 use std::path::PathBuf;
 
 fn main() {
-    let Some(argument) = std::env::args_os().nth(1) else {
+    let mut arguments = std::env::args_os().skip(1);
+    let Some(argument) = arguments.next() else {
         return;
     };
     // A request file is always passed as an absolute path, so it never starts with "--"
     if let Some(command) = argument.to_str().filter(|text| text.starts_with("--")) {
         // An unknown command is an error rather than something to look up as a request file
-        std::process::exit(cmscript_caller::setup::run(command).unwrap_or(2));
+        let options: Vec<_> = arguments.collect();
+        std::process::exit(cmscript_caller::setup::run(command, &options).unwrap_or(2));
     }
     cmscript_caller::popup::run_host(&PathBuf::from(argument));
 }

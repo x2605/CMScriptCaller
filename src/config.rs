@@ -132,9 +132,20 @@ impl Config {
     /// A missing file is created with the default values. A key that cannot be read or parsed
     /// keeps its default value. An existing file is never written to, so that a file the user is
     /// editing is not overwritten.
+    ///
+    /// A missing file means that this user opens the menu for the first time: someone else
+    /// installed the program. So the first-run setup is done here, without asking anything;
+    /// besides the file it also provides the example scripts.
     pub fn load() -> Self {
         match Self::path() {
-            Some(path) => Self::load_from(&path),
+            Some(path) => {
+                if !path.exists() {
+                    if let Some(install_dir) = crate::popup::module_dir() {
+                        crate::setup::first_run(&install_dir);
+                    }
+                }
+                Self::load_from(&path)
+            }
             None => Self::default(),
         }
     }
